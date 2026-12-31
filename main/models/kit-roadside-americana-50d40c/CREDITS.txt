@@ -1,0 +1,67 @@
+Credit lines for CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+
+If you share or re-host one of these mesh files under CC BY, keep its line with it
+(the same line covers that model's .fbx, .usdz, .usda and .obj). Under the Polyfork
+licence no credit is needed. LICENSE.txt has both.
+
+air-water-post.glb  Air and Water Post by Polyfork (https://polyfork.dev/asset/air-and-water-post-44487a), CC BY 4.0
+box-trailer.glb  Box Trailer by Polyfork (https://polyfork.dev/asset/box-trailer-2743e6), CC BY 4.0
+bubbler-jukebox.glb  Bubbler Jukebox by Polyfork (https://polyfork.dev/asset/bubbler-jukebox-ff71f2), CC BY 4.0
+camper-trailer.glb  Camper Trailer by Polyfork (https://polyfork.dev/asset/camper-trailer-b2f706), CC BY 4.0
+cattle-grid.glb  Cattle Grid by Polyfork (https://polyfork.dev/asset/cattle-grid-fff844), CC BY 4.0
+counter-stool.glb  Counter Stool by Polyfork (https://polyfork.dev/asset/counter-stool-73553a), CC BY 4.0
+creosote-bush.glb  Creosote Bush by Polyfork (https://polyfork.dev/asset/creosote-bush-5b17d5), CC BY 4.0
+desert-floor-tile.glb  Desert Floor Tile by Polyfork (https://polyfork.dev/asset/desert-floor-tile-cf69a2), CC BY 4.0
+diner-booth.glb  Diner Booth by Polyfork (https://polyfork.dev/asset/diner-booth-d804ce), CC BY 4.0
+diner-counter-run.glb  Diner Counter Run by Polyfork (https://polyfork.dev/asset/diner-counter-run-d15517), CC BY 4.0
+diner-waitress.glb  Diner Waitress by Polyfork (https://polyfork.dev/asset/diner-waitress-60f6a1), CC BY 4.0
+fruit-stand.glb  Fruit Stand by Polyfork (https://polyfork.dev/asset/fruit-stand-4cc7d7), CC BY 4.0
+gas-attendant.glb  Gas Station Attendant by Polyfork (https://polyfork.dev/asset/gas-station-attendant-38bd86), CC BY 4.0
+globe-gas-pump.glb  Globe Gas Pump by Polyfork (https://polyfork.dev/asset/globe-gas-pump-b8e80d), CC BY 4.0
+gravel-shoulder-tile.glb  Gravel Shoulder Tile by Polyfork (https://polyfork.dev/asset/gravel-shoulder-tile-3eb36f), CC BY 4.0
+guard-rail-run.glb  Guard Rail Run by Polyfork (https://polyfork.dev/asset/guard-rail-run-8ed595), CC BY 4.0
+highway-culvert.glb  Highway Culvert by Polyfork (https://polyfork.dev/asset/highway-culvert-71f3bf), CC BY 4.0
+highway-tile.glb  Highway Tile by Polyfork (https://polyfork.dev/asset/highway-tile-3a705e), CC BY 4.0
+hydraulic-car-lift.glb  Hydraulic Car Lift by Polyfork (https://polyfork.dev/asset/hydraulic-car-lift-a5dd34), CC BY 4.0
+ice-chest.glb  Ice Chest by Polyfork (https://polyfork.dev/asset/ice-chest-83c9ed), CC BY 4.0
+joshua-tree.glb  Joshua Tree by Polyfork (https://polyfork.dev/asset/joshua-tree-867a2c), CC BY 4.0
+kidney-pool.glb  Kidney Pool by Polyfork (https://polyfork.dev/asset/kidney-pool-605197), CC BY 4.0
+mesa-backdrop.glb  Mesa Backdrop by Polyfork (https://polyfork.dev/asset/mesa-backdrop-cbadea), CC BY 4.0
+mileage-sign-post.glb  Mileage Sign Post by Polyfork (https://polyfork.dev/asset/mileage-sign-post-823c56), CC BY 4.0
+milkshake-mixer.glb  Milkshake Mixer by Polyfork (https://polyfork.dev/asset/milkshake-mixer-838947), CC BY 4.0
+motel-clerk.glb  Motel Clerk by Polyfork (https://polyfork.dev/asset/motel-clerk-950c39), CC BY 4.0
+motel-ice-machine.glb  Motel Ice Machine by Polyfork (https://polyfork.dev/asset/motel-ice-machine-e691e8), CC BY 4.0
+motel-neon-sign.glb  Motel Neon Sign by Polyfork (https://polyfork.dev/asset/motel-neon-sign-bde547), CC BY 4.0
+motel-office.glb  Motel Office by Polyfork (https://polyfork.dev/asset/motel-office-104c3a), CC BY 4.0
+motel-room-run.glb  Motel Room Run by Polyfork (https://polyfork.dev/asset/motel-room-run-089f71), CC BY 4.0
+motel-shell-chair.glb  Motel Shell Chair by Polyfork (https://polyfork.dev/asset/motel-shell-chair-8a22f6), CC BY 4.0
+oil-can-rack.glb  Oil Can Rack by Polyfork (https://polyfork.dev/asset/oil-can-rack-f68976), CC BY 4.0
+parking-lot-tile.glb  Parking Lot Tile by Polyfork (https://polyfork.dev/asset/parking-lot-tile-227439), CC BY 4.0
+patrol-cruiser.glb  Patrol Cruiser by Polyfork (https://polyfork.dev/asset/patrol-cruiser-bed309), CC BY 4.0
+patrol-officer.glb  Highway Patrol Officer by Polyfork (https://polyfork.dev/asset/highway-patrol-officer-e81282), CC BY 4.0
+pay-phone-booth.glb  Pay Phone Booth by Polyfork (https://polyfork.dev/asset/pay-phone-booth-b8a1db), CC BY 4.0
+pickup-truck.glb  Pickup Truck by Polyfork (https://polyfork.dev/asset/pickup-truck-a34bf2), CC BY 4.0
+pie-display-case.glb  Pie Display Case by Polyfork (https://polyfork.dev/asset/pie-display-case-d74cf6), CC BY 4.0
+pool-lounger.glb  Pool Lounger by Polyfork (https://polyfork.dev/asset/pool-lounger-9c6e46), CC BY 4.0
+price-sign-pylon.glb  Price Sign Pylon by Polyfork (https://polyfork.dev/asset/price-sign-pylon-0305a8), CC BY 4.0
+pump-island-canopy.glb  Pump Island Canopy by Polyfork (https://polyfork.dev/asset/pump-island-canopy-c3aa62), CC BY 4.0
+reflector-post-run.glb  Reflector Post Run by Polyfork (https://polyfork.dev/asset/reflector-post-run-2a7795), CC BY 4.0
+road-tripper.glb  Family Road-Tripper by Polyfork (https://polyfork.dev/asset/family-road-tripper-247570), CC BY 4.0
+roadside-billboard.glb  Roadside Billboard by Polyfork (https://polyfork.dev/asset/roadside-billboard-c3c053), CC BY 4.0
+route-shield-sign.glb  Route Shield Sign by Polyfork (https://polyfork.dev/asset/route-shield-sign-462947), CC BY 4.0
+saguaro-cactus.glb  Saguaro Cactus by Polyfork (https://polyfork.dev/asset/saguaro-cactus-8b588d), CC BY 4.0
+sandstone-outcrop.glb  Sandstone Outcrop by Polyfork (https://polyfork.dev/asset/sandstone-outcrop-75800b), CC BY 4.0
+semi-tractor.glb  Semi Tractor by Polyfork (https://polyfork.dev/asset/semi-tractor-e9455c), CC BY 4.0
+service-bay-garage.glb  Service Bay Garage by Polyfork (https://polyfork.dev/asset/service-bay-garage-aaf8e0), CC BY 4.0
+soda-vending-machine.glb  Soda Vending Machine by Polyfork (https://polyfork.dev/asset/soda-vending-machine-4a5347), CC BY 4.0
+souvenir-stand.glb  Souvenir Stand by Polyfork (https://polyfork.dev/asset/souvenir-stand-4ab3f6), CC BY 4.0
+speed-limit-sign.glb  Speed Limit Sign by Polyfork (https://polyfork.dev/asset/speed-limit-sign-1c55a2), CC BY 4.0
+streamline-diner-car.glb  Streamline Diner Car by Polyfork (https://polyfork.dev/asset/streamline-diner-car-de9777), CC BY 4.0
+terrain.glb  Roadside Americana Terrain by Polyfork (https://polyfork.dev/asset/roadside-americana-terrain-e6a474), CC BY 4.0
+touring-motorcycle.glb  Touring Motorcycle by Polyfork (https://polyfork.dev/asset/touring-motorcycle-3b1ad3), CC BY 4.0
+tow-truck.glb  Tow Truck by Polyfork (https://polyfork.dev/asset/tow-truck-7d04f8), CC BY 4.0
+trucker.glb  Trucker by Polyfork (https://polyfork.dev/asset/trucker-9266a8), CC BY 4.0
+tumbleweed.glb  Tumbleweed by Polyfork (https://polyfork.dev/asset/tumbleweed-077954), CC BY 4.0
+tyre-stack.glb  Tyre Stack by Polyfork (https://polyfork.dev/asset/tyre-stack-ad4692), CC BY 4.0
+vending-alcove.glb  Vending Alcove by Polyfork (https://polyfork.dev/asset/vending-alcove-f786aa), CC BY 4.0
+water-tower.glb  Water Tower by Polyfork (https://polyfork.dev/asset/water-tower-7eb7ec), CC BY 4.0

@@ -1,0 +1,98 @@
+Credit lines for CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+
+If you share or re-host one of these mesh files under CC BY, keep its line with it
+(the same line covers that model's .fbx, .usdz, .usda and .obj). Under the Polyfork
+licence no credit is needed. LICENSE.txt has both.
+
+allotment-hut.glb  Allotment Hut by Polyfork (https://polyfork.dev/asset/allotment-hut-831a0c), CC BY 4.0
+allotment-plot-tile.glb  Allotment Plot Tile by Polyfork (https://polyfork.dev/asset/allotment-plot-tile-2dc160), CC BY 4.0
+apartment-tower.glb  Apartment Tower by Polyfork (https://polyfork.dev/asset/apartment-tower-ceadb5), CC BY 4.0
+barn.glb  Gabled Field Barn by Polyfork (https://polyfork.dev/asset/gabled-field-barn-cc6dd2), CC BY 4.0
+bollard.glb  Steel Bollard by Polyfork (https://polyfork.dev/asset/steel-bollard-78e602), CC BY 4.0
+box-truck.glb  Box Truck by Polyfork (https://polyfork.dev/asset/box-truck-7ac56a), CC BY 4.0
+breakwater-run.glb  Breakwater Run by Polyfork (https://polyfork.dev/asset/breakwater-run-cc4a7c), CC BY 4.0
+brick-harbour-warehouse.glb  Brick Harbour Warehouse by Polyfork (https://polyfork.dev/asset/brick-harbour-warehouse-ff7929), CC BY 4.0
+bus-stop-shelter.glb  Bus Stop Shelter by Polyfork (https://polyfork.dev/asset/bus-stop-shelter-3355c2), CC BY 4.0
+car-ferry.glb  Car Ferry by Polyfork (https://polyfork.dev/asset/car-ferry-dbee34), CC BY 4.0
+car-park-tile.glb  Car Park Tile by Polyfork (https://polyfork.dev/asset/car-park-tile-0fddaa), CC BY 4.0
+casual-man-walking.glb  Man Walking by Polyfork (https://polyfork.dev/asset/man-walking-998a07), CC BY 4.0
+container-truck.glb  Container Truck by Polyfork (https://polyfork.dev/asset/container-truck-c88f08), CC BY 4.0
+contemporary-street-lamp.glb  Contemporary Street Lamp by Polyfork (https://polyfork.dev/asset/contemporary-street-lamp-40e800), CC BY 4.0
+corrugated-grain-bin.glb  Corrugated Grain Bin by Polyfork (https://polyfork.dev/asset/corrugated-grain-bin-5a86d5), CC BY 4.0
+covered-market-hall.glb  Covered Market Hall by Polyfork (https://polyfork.dev/asset/covered-market-hall-171a0a), CC BY 4.0
+cyclist.glb  Cyclist by Polyfork (https://polyfork.dev/asset/cyclist-dac683), CC BY 4.0
+delivery-van.glb  Delivery Van by Polyfork (https://polyfork.dev/asset/delivery-van-84f155), CC BY 4.0
+farm-tractor.glb  Farm Tractor by Polyfork (https://polyfork.dev/asset/farm-tractor-45750f), CC BY 4.0
+farm-worker-with-spade.glb  Farm Worker with Spade by Polyfork (https://polyfork.dev/asset/farm-worker-with-spade-129edf), CC BY 4.0
+farmhouse.glb  Farmhouse by Polyfork (https://polyfork.dev/asset/farmhouse-0c3d8a), CC BY 4.0
+ferris-wheel.glb  Ferris Wheel by Polyfork (https://polyfork.dev/asset/ferris-wheel-88218a), CC BY 4.0
+field-tile.glb  Field Tile by Polyfork (https://polyfork.dev/asset/field-tile-b50daa), CC BY 4.0
+fish-tub-stack.glb  Stack of plastic fish tubs by Polyfork (https://polyfork.dev/asset/stack-of-plastic-fish-5ac1e7), CC BY 4.0
+floating-pontoon.glb  Floating Pontoon by Polyfork (https://polyfork.dev/asset/floating-pontoon-2b78c7), CC BY 4.0
+gantry-crane.glb  Harbour Gantry Crane by Polyfork (https://polyfork.dev/asset/harbour-gantry-crane-69be48), CC BY 4.0
+glass-office-tower.glb  Glass Office Tower by Polyfork (https://polyfork.dev/asset/glass-office-tower-948312), CC BY 4.0
+glasshouse.glb  Timber Glasshouse by Polyfork (https://polyfork.dev/asset/timber-glasshouse-2b700a), CC BY 4.0
+grazing-cow.glb  Grazing Cow by Polyfork (https://polyfork.dev/asset/grazing-cow-41e33e), CC BY 4.0
+grazing-sheep.glb  Field Sheep by Polyfork (https://polyfork.dev/asset/field-sheep-6e8829), CC BY 4.0
+harbour-lighthouse.glb  Harbour Lighthouse by Polyfork (https://polyfork.dev/asset/harbour-lighthouse-b80263), CC BY 4.0
+hedgerow-run.glb  Hedgerow Run by Polyfork (https://polyfork.dev/asset/hedgerow-run-7ffc62), CC BY 4.0
+larger-detached-house.glb  Larger Detached House by Polyfork (https://polyfork.dev/asset/larger-detached-house-006295), CC BY 4.0
+lattice-power-pylon.glb  Lattice Power Pylon by Polyfork (https://polyfork.dev/asset/lattice-power-pylon-7d26a5), CC BY 4.0
+light-industrial-shed.glb  Light Industrial Shed by Polyfork (https://polyfork.dev/asset/light-industrial-shed-4e2349), CC BY 4.0
+litter-bin.glb  Street Litter Bin by Polyfork (https://polyfork.dev/asset/street-litter-bin-005526), CC BY 4.0
+low-apartment-block.glb  Low Apartment Block by Polyfork (https://polyfork.dev/asset/low-apartment-block-18d65d), CC BY 4.0
+low-stone-wall-run.glb  Field Stone Wall Run by Polyfork (https://polyfork.dev/asset/field-stone-wall-run-5330f4), CC BY 4.0
+mid-rise-apartment-slab.glb  Mid-Rise Apartment Slab by Polyfork (https://polyfork.dev/asset/mid-rise-apartment-slab-4b252b), CC BY 4.0
+mixed-use-corner-building.glb  Mixed-Use Corner Building by Polyfork (https://polyfork.dev/asset/mixed-use-corner-building-a68480), CC BY 4.0
+mixed-use-infill-building.glb  Mixed-Use Infill Building by Polyfork (https://polyfork.dev/asset/mixed-use-infill-building-43fab7), CC BY 4.0
+mooring-buoy.glb  Mooring Buoy by Polyfork (https://polyfork.dev/asset/mooring-buoy-41c141), CC BY 4.0
+motor-cruiser.glb  Motor Cruiser by Polyfork (https://polyfork.dev/asset/motor-cruiser-79b1a7), CC BY 4.0
+multi-storey-car-park.glb  Open-Deck Car Park by Polyfork (https://polyfork.dev/asset/open-deck-car-park-7129fd), CC BY 4.0
+museum-forecourt-sculpture.glb  Beaux-Arts Bronze Forecourt Sculpture by Polyfork (https://polyfork.dev/asset/beaux-arts-bronze-forecourt-11b847), CC BY 4.0
+office-block.glb  Office Block by Polyfork (https://polyfork.dev/asset/office-block-4e168f), CC BY 4.0
+office-worker.glb  Office Worker by Polyfork (https://polyfork.dev/asset/office-worker-d084ca), CC BY 4.0
+older-person-with-stick.glb  Older Person with Stick by Polyfork (https://polyfork.dev/asset/older-person-with-stick-5efd34), CC BY 4.0
+open-machine-shed.glb  Open-Sided Machine Shed by Polyfork (https://polyfork.dev/asset/open-sided-machine-shed-ca6577), CC BY 4.0
+orchard-fruit-tree.glb  Orchard Fruit Tree by Polyfork (https://polyfork.dev/asset/orchard-fruit-tree-d008e3), CC BY 4.0
+overhead-line-span.glb  Overhead Line Span by Polyfork (https://polyfork.dev/asset/overhead-line-span-4ae2ca), CC BY 4.0
+park-bench.glb  Slatted Park Bench by Polyfork (https://polyfork.dev/asset/slatted-park-bench-24b90b), CC BY 4.0
+parked-bicycle.glb  Parked Bicycle by Polyfork (https://polyfork.dev/asset/parked-bicycle-d07a59), CC BY 4.0
+patio-pergola-pavilion.glb  Courtyard Restaurant Pergola Pavilion by Polyfork (https://polyfork.dev/asset/courtyard-restaurant-pergola-pavilion-4fa611), CC BY 4.0
+pavement-tile.glb  Pavement Tile by Polyfork (https://polyfork.dev/asset/pavement-tile-39fb9a), CC BY 4.0
+petrol-station.glb  Petrol Station by Polyfork (https://polyfork.dev/asset/petrol-station-9f44f3), CC BY 4.0
+plaza-fountain.glb  Tiered Circular Civic Plaza Fountain by Polyfork (https://polyfork.dev/asset/tiered-circular-civic-plaza-9ffdbe), CC BY 4.0
+plaza-paving-tile.glb  Plaza Paving Tile by Polyfork (https://polyfork.dev/asset/plaza-paving-tile-018b78), CC BY 4.0
+port-authority-office.glb  Port authority office by Polyfork (https://polyfork.dev/asset/port-authority-office-769fdc), CC BY 4.0
+post-and-rail-fence.glb  Post-and-Rail Fence Run by Polyfork (https://polyfork.dev/asset/post-and-rail-fence-4062e2), CC BY 4.0
+providencia-curved-glass-tower.glb  Providencia Curved-Front Glass Office Tower by Polyfork (https://polyfork.dev/asset/providencia-curved-front-glass-233046), CC BY 4.0
+quay-wall-run.glb  Quay Wall Run by Polyfork (https://polyfork.dev/asset/quay-wall-run-cec8c1), CC BY 4.0
+raised-bed-planting.glb  Raised bed planting by Polyfork (https://polyfork.dev/asset/raised-bed-planting-b16fe7), CC BY 4.0
+recycling-bank-bin.glb  Recycling and Refuse Bin by Polyfork (https://polyfork.dev/asset/recycling-and-refuse-bin-c39eae), CC BY 4.0
+road-sign-post.glb  Road Sign Post by Polyfork (https://polyfork.dev/asset/road-sign-post-e35b18), CC BY 4.0
+rooftop-garden-bed.glb  Rooftop garden bed by Polyfork (https://polyfork.dev/asset/rooftop-garden-bed-da5b13), CC BY 4.0
+rooftop-solar-array.glb  Rooftop solar array by Polyfork (https://polyfork.dev/asset/rooftop-solar-array-7f0719), CC BY 4.0
+round-hay-bale.glb  Round Hay Bale by Polyfork (https://polyfork.dev/asset/round-hay-bale-5cb0b2), CC BY 4.0
+saloon-car.glb  Saloon Car by Polyfork (https://polyfork.dev/asset/saloon-car-06e7d9), CC BY 4.0
+santa-lucia-noon-cannon.glb  Historic Fortress Garrison Cannon by Polyfork (https://polyfork.dev/asset/historic-fortress-garrison-cannon-4995b7), CC BY 4.0
+school-teaching-block.glb  School Teaching Block by Polyfork (https://polyfork.dev/asset/school-teaching-block-db1772), CC BY 4.0
+shipping-container.glb  Shipping Container by Polyfork (https://polyfork.dev/asset/shipping-container-4447b5), CC BY 4.0
+single-deck-city-bus.glb  Single-Deck City Bus by Polyfork (https://polyfork.dev/asset/single-deck-city-bus-397d79), CC BY 4.0
+single-storey-shop-row.glb  Single-Storey Shop Row by Polyfork (https://polyfork.dev/asset/single-storey-shop-row-53d3b9), CC BY 4.0
+single-track-lane-tile.glb  Single-Track Lane by Polyfork (https://polyfork.dev/asset/single-track-lane-tile-d20e4c), CC BY 4.0
+small-detached-house.glb  Small Detached House by Polyfork (https://polyfork.dev/asset/small-detached-house-36b4fa), CC BY 4.0
+small-hatchback-car.glb  Small Hatchback Car by Polyfork (https://polyfork.dev/asset/small-hatchback-car-7e8ab3), CC BY 4.0
+small-house-terrace.glb  Small House Terrace by Polyfork (https://polyfork.dev/asset/small-house-terrace-b34733), CC BY 4.0
+small-road-bridge.glb  Small Road Bridge by Polyfork (https://polyfork.dev/asset/small-road-bridge-dc8a4c), CC BY 4.0
+steel-arch-street-bridge.glb  Steel arch street bridge by Polyfork (https://polyfork.dev/asset/steel-arch-street-bridge-f7786a), CC BY 4.0
+street-tree-in-grate.glb  Street Tree with Guard by Polyfork (https://polyfork.dev/asset/street-tree-with-guard-cb930a), CC BY 4.0
+supermarket.glb  Supermarket by Polyfork (https://polyfork.dev/asset/supermarket-95c320), CC BY 4.0
+tower-roof-plant-set.glb  Office Tower Roof Plant Set by Polyfork (https://polyfork.dev/asset/office-tower-roof-plant-186cb9), CC BY 4.0
+tower-skybridge.glb  Elevated Glass Office Tower Skybridge by Polyfork (https://polyfork.dev/asset/elevated-glass-office-tower-751c34), CC BY 4.0
+town-child.glb  Child by Polyfork (https://polyfork.dev/asset/child-452aea), CC BY 4.0
+traffic-light-pole.glb  Traffic Light Pole by Polyfork (https://polyfork.dev/asset/traffic-light-pole-1d24fa), CC BY 4.0
+tug-boat.glb  Harbour Tug by Polyfork (https://polyfork.dev/asset/harbour-tug-f3931d), CC BY 4.0
+two-lane-road-tile.glb  Two-Lane Road by Polyfork (https://polyfork.dev/asset/two-lane-road-tile-7fa838), CC BY 4.0
+warehouse-ridge-lantern.glb  Warehouse ridge lantern by Polyfork (https://polyfork.dev/asset/warehouse-ridge-lantern-042c4f), CC BY 4.0
+weeping-willow-tree.glb  Weeping Willow Tree by Polyfork (https://polyfork.dev/asset/weeping-willow-tree-86ff7e), CC BY 4.0
+wind-turbine.glb  Wind Turbine by Polyfork (https://polyfork.dev/asset/wind-turbine-0f2526), CC BY 4.0
+woman-with-shopping-bag.glb  Woman with Shopping Bag by Polyfork (https://polyfork.dev/asset/woman-with-shopping-bag-5f022c), CC BY 4.0

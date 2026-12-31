@@ -1,0 +1,4579 @@
+[
+  {
+    "part": "_terrain",
+    "module": "terrain.mjs",
+    "params": {
+      "colorway": "summer-day",
+      "edges": "island",
+      "res": 1,
+      "span": 3,
+      "relief": 1,
+      "town": 0.6,
+      "hedges": 1,
+      "brook": 1,
+      "knolls": 1,
+      "terrace": 0,
+      "pad": 0,
+      "flatten": 0.55,
+      "erosion": 0,
+      "townGround": "#879c58",
+      "grass": "#8ba25a",
+      "hedge": "#6c8346",
+      "wheat": "#849a56",
+      "barley": "#8c9f5e",
+      "stubble": "#869b57",
+      "ley": "#94a35a",
+      "pasture": "#75894e",
+      "plough": "#755940",
+      "bank": "#7f9155",
+      "water": "#4f7c86",
+      "cx": 12,
+      "cz": 5,
+      "seed": 1,
+      "pads": [
+        {
+          "x": 870,
+          "z": 354,
+          "w": 24,
+          "d": 24,
+          "y": 12
+        },
+        {
+          "x": 896,
+          "z": 388,
+          "w": 36,
+          "d": 28,
+          "y": 12
+        },
+        {
+          "x": 838,
+          "z": 368,
+          "w": 14,
+          "d": 26,
+          "y": 12
+        },
+        {
+          "x": 814,
+          "z": 420,
+          "w": 16,
+          "d": 20,
+          "y": 12
+        },
+        {
+          "x": 822,
+          "z": 438,
+          "w": 20,
+          "d": 18,
+          "y": 12
+        },
+        {
+          "x": 848,
+          "z": 468,
+          "w": 24,
+          "d": 24,
+          "y": 12
+        },
+        {
+          "x": 876,
+          "z": 467,
+          "w": 22,
+          "d": 24,
+          "y": 12
+        },
+        {
+          "x": 904,
+          "z": 468,
+          "w": 38,
+          "d": 26,
+          "y": 12
+        },
+        {
+          "x": 913,
+          "z": 436,
+          "w": 18,
+          "d": 38,
+          "y": 12
+        },
+        {
+          "x": 822,
+          "z": 390,
+          "w": 8,
+          "d": 24,
+          "y": 12
+        },
+        {
+          "x": 912,
+          "z": 410,
+          "w": 18,
+          "d": 14,
+          "y": 12
+        },
+        {
+          "x": 924,
+          "z": 401,
+          "w": 11,
+          "d": 11,
+          "y": 12
+        },
+        {
+          "x": 866,
+          "z": 488,
+          "w": 56,
+          "d": 10,
+          "y": 11.1
+        },
+        {
+          "x": 876,
+          "z": 484,
+          "w": 17,
+          "d": 9,
+          "y": 11.1
+        },
+        {
+          "x": 903,
+          "z": 476,
+          "w": 16,
+          "d": 20,
+          "y": 12
+        },
+        {
+          "x": 889,
+          "z": 371,
+          "w": 18,
+          "d": 12,
+          "y": 12
+        },
+        {
+          "x": 888.5,
+          "z": 357,
+          "w": 15,
+          "d": 20,
+          "y": 12
+        },
+        {
+          "x": 852,
+          "z": 408,
+          "w": 8,
+          "d": 120,
+          "y": 11.88
+        },
+        {
+          "x": 846,
+          "z": 396,
+          "w": 4,
+          "d": 80,
+          "y": 11.88
+        },
+        {
+          "x": 858,
+          "z": 362,
+          "w": 4,
+          "d": 4,
+          "y": 11.88
+        },
+        {
+          "x": 834,
+          "z": 382,
+          "w": 20,
+          "d": 4,
+          "y": 11.88
+        },
+        {
+          "x": 868,
+          "z": 382,
+          "w": 24,
+          "d": 4,
+          "y": 11.88
+        },
+        {
+          "x": 826,
+          "z": 400,
+          "w": 4,
+          "d": 32,
+          "y": 11.88
+        },
+        {
+          "x": 858,
+          "z": 400,
+          "w": 4,
+          "d": 32,
+          "y": 11.88
+        },
+        {
+          "x": 836,
+          "z": 408,
+          "w": 16,
+          "d": 16,
+          "y": 11.88
+        },
+        {
+          "x": 882,
+          "z": 408,
+          "w": 44,
+          "d": 16,
+          "y": 11.88
+        },
+        {
+          "x": 820,
+          "z": 410,
+          "w": 8,
+          "d": 12,
+          "y": 11.88
+        },
+        {
+          "x": 812,
+          "z": 414,
+          "w": 8,
+          "d": 4,
+          "y": 11.88
+        },
+        {
+          "x": 874,
+          "z": 436,
+          "w": 4,
+          "d": 40,
+          "y": 11.88
+        },
+        {
+          "x": 908,
+          "z": 418,
+          "w": 24,
+          "d": 4,
+          "y": 11.88
+        },
+        {
+          "x": 902,
+          "z": 432,
+          "w": 12,
+          "d": 24,
+          "y": 11.88
+        },
+        {
+          "x": 890,
+          "z": 450,
+          "w": 28,
+          "d": 12,
+          "y": 11.88
+        },
+        {
+          "x": 864,
+          "z": 454,
+          "w": 16,
+          "d": 12,
+          "y": 11.88
+        },
+        {
+          "x": 848,
+          "z": 392,
+          "w": 6,
+          "d": 62,
+          "y": 11.45
+        },
+        {
+          "x": 854,
+          "z": 388,
+          "w": 2,
+          "d": 46,
+          "y": 11.45
+        },
+        {
+          "x": 840,
+          "z": 382,
+          "w": 6,
+          "d": 2,
+          "y": 11.45
+        },
+        {
+          "x": 868,
+          "z": 382,
+          "w": 22,
+          "d": 2,
+          "y": 11.45
+        },
+        {
+          "x": 858,
+          "z": 398,
+          "w": 2,
+          "d": 26,
+          "y": 11.45
+        },
+        {
+          "x": 836,
+          "z": 408,
+          "w": 14,
+          "d": 14,
+          "y": 11.45
+        },
+        {
+          "x": 880,
+          "z": 406,
+          "w": 38,
+          "d": 10,
+          "y": 11.45
+        },
+        {
+          "x": 824,
+          "z": 412,
+          "w": 6,
+          "d": 6,
+          "y": 11.45
+        },
+        {
+          "x": 888,
+          "z": 414,
+          "w": 22,
+          "d": 2,
+          "y": 11.45
+        },
+        {
+          "x": 898,
+          "z": 434,
+          "w": 2,
+          "d": 34,
+          "y": 11.45
+        },
+        {
+          "x": 902,
+          "z": 430,
+          "w": 2,
+          "d": 18,
+          "y": 11.45
+        },
+        {
+          "x": 850,
+          "z": 428,
+          "w": 2,
+          "d": 6,
+          "y": 11.45
+        },
+        {
+          "x": 854,
+          "z": 450,
+          "w": 2,
+          "d": 10,
+          "y": 11.45
+        },
+        {
+          "x": 884,
+          "z": 448,
+          "w": 22,
+          "d": 6,
+          "y": 11.45
+        },
+        {
+          "x": 864,
+          "z": 450,
+          "w": 14,
+          "d": 2,
+          "y": 11.45
+        },
+        {
+          "x": 862,
+          "z": 454,
+          "w": 10,
+          "d": 2,
+          "y": 11.45
+        },
+        {
+          "x": 836,
+          "z": 392,
+          "w": 14,
+          "d": 14,
+          "y": 12
+        },
+        {
+          "x": 838,
+          "z": 368,
+          "w": 10,
+          "d": 22,
+          "y": 12
+        },
+        {
+          "x": 870,
+          "z": 392,
+          "w": 18,
+          "d": 14,
+          "y": 12
+        },
+        {
+          "x": 868,
+          "z": 372,
+          "w": 22,
+          "d": 14,
+          "y": 12
+        },
+        {
+          "x": 870,
+          "z": 354,
+          "w": 18,
+          "d": 18,
+          "y": 12
+        },
+        {
+          "x": 896,
+          "z": 388,
+          "w": 30,
+          "d": 22,
+          "y": 12
+        },
+        {
+          "x": 838,
+          "z": 422,
+          "w": 10,
+          "d": 10,
+          "y": 12
+        },
+        {
+          "x": 828,
+          "z": 422,
+          "w": 6,
+          "d": 10,
+          "y": 12
+        },
+        {
+          "x": 816,
+          "z": 422,
+          "w": 14,
+          "d": 10,
+          "y": 12
+        },
+        {
+          "x": 884,
+          "z": 432,
+          "w": 22,
+          "d": 30,
+          "y": 12
+        },
+        {
+          "x": 864,
+          "z": 444,
+          "w": 14,
+          "d": 6,
+          "y": 12
+        },
+        {
+          "x": 892,
+          "z": 446,
+          "w": 8,
+          "d": 4,
+          "y": 11.7
+        }
+      ]
+    },
+    "x": -864,
+    "y": -11.88,
+    "z": -416,
+    "ry": 0
+  },
+  {
+    "part": "apartment-tower",
+    "x": -28,
+    "y": 0.122,
+    "z": -24,
+    "ry": 0,
+    "params": {
+      "floors": 13,
+      "colorway": "warm-render",
+      "glass": "#788c8e"
+    }
+  },
+  {
+    "part": "mid-rise-apartment-slab",
+    "x": -26,
+    "y": 0.122,
+    "z": -48,
+    "ry": 90,
+    "params": {
+      "storeys": 9,
+      "ends": "windowed",
+      "colorway": "warm-render",
+      "facade": "render"
+    }
+  },
+  {
+    "part": "office-block",
+    "x": 6,
+    "y": 0.122,
+    "z": -24,
+    "ry": 0,
+    "params": {
+      "storeys": 7,
+      "colorway": "cool-concrete"
+    }
+  },
+  {
+    "part": "multi-storey-car-park",
+    "x": 4,
+    "y": 0.122,
+    "z": -44,
+    "ry": 0,
+    "params": {
+      "parkedCars": "sparse",
+      "levels": 4
+    }
+  },
+  {
+    "part": "glass-office-tower",
+    "x": 6,
+    "y": 0.122,
+    "z": -62,
+    "ry": -90,
+    "params": {
+      "floors": 15,
+      "crown": "stepped",
+      "mullion": "#afaca4",
+      "roof": "#e3ded9"
+    }
+  },
+  {
+    "part": "school-teaching-block",
+    "x": 32,
+    "y": 0.128,
+    "z": -28,
+    "ry": 0,
+    "params": {
+      "colorway": "warm-render"
+    }
+  },
+  {
+    "part": "mixed-use-corner-building",
+    "x": -26,
+    "y": 0.122,
+    "z": 6,
+    "ry": 90,
+    "params": {
+      "storeys": 4,
+      "colorway": "brick-terracotta"
+    }
+  },
+  {
+    "part": "mixed-use-infill-building",
+    "x": -36,
+    "y": 0.122,
+    "z": 6,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "facade": "render",
+      "colorway": "slate-blue",
+      "storeys": 3
+    }
+  },
+  {
+    "part": "low-apartment-block",
+    "x": -48,
+    "y": 0.128,
+    "z": 6,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "facade": "brick",
+      "colorway": "red-brick",
+      "storeys": 4,
+      "corner": "corner"
+    }
+  },
+  {
+    "part": "small-detached-house",
+    "x": -24,
+    "y": 0.128,
+    "z": 16,
+    "ry": 90,
+    "params": {
+      "roofStyle": "hip",
+      "colorway": "stone-timber",
+      "roofTone": "grey"
+    }
+  },
+  {
+    "part": "supermarket",
+    "x": 20,
+    "y": 0.122,
+    "z": 16,
+    "ry": -90,
+    "params": {
+      "roofEquipment": "screened",
+      "colorway": "slate-blue",
+      "plinth": "#989087"
+    }
+  },
+  {
+    "part": "covered-market-hall",
+    "x": 0,
+    "y": 0.122,
+    "z": 12,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "colorway": "heritage-green"
+    }
+  },
+  {
+    "part": "single-storey-shop-row",
+    "x": 0,
+    "y": 0.122,
+    "z": 28,
+    "ry": 0,
+    "params": {
+      "shutter": "open",
+      "colorway": "high-street",
+      "awningColor": "varied"
+    }
+  },
+  {
+    "part": "petrol-station",
+    "x": 48,
+    "y": 0.128,
+    "z": -6,
+    "ry": -90,
+    "params": {
+      "colorway": "green-band"
+    }
+  },
+  {
+    "part": "light-industrial-shed",
+    "x": 48,
+    "y": 0.122,
+    "z": 16,
+    "ry": -90,
+    "params": {
+      "colorway": "light-stone",
+      "dockStyle": "raised"
+    }
+  },
+  {
+    "part": "larger-detached-house",
+    "x": -20,
+    "y": 0.122,
+    "z": 44,
+    "ry": 90,
+    "params": {
+      "roofStyle": "hip",
+      "colorway": "cream-slate"
+    }
+  },
+  {
+    "part": "small-house-terrace",
+    "x": -20,
+    "y": 0.122,
+    "z": 56,
+    "ry": 90,
+    "params": {
+      "wallStyle": "brick",
+      "colorway": "heritage-brick",
+      "count": 3
+    }
+  },
+  {
+    "part": "small-detached-house",
+    "x": -4,
+    "y": 0.128,
+    "z": 50,
+    "ry": -90,
+    "params": {
+      "wallStyle": "brick",
+      "gardenFence": "low-wall",
+      "colorway": "ochre-blue",
+      "roofTone": "slate"
+    }
+  },
+  {
+    "part": "plaza-paving-tile",
+    "x": -6,
+    "y": 0.132,
+    "z": 34,
+    "ry": 0,
+    "params": {
+      "pattern": "banded",
+      "drainGrate": true,
+      "tone": 0.35
+    }
+  },
+  {
+    "part": "plaza-paving-tile",
+    "x": -6,
+    "y": 0.132,
+    "z": 38,
+    "ry": 0,
+    "params": {
+      "drainGrate": false,
+      "pattern": "banded",
+      "tone": 0.34
+    }
+  },
+  {
+    "part": "plaza-paving-tile",
+    "x": -6,
+    "y": 0.132,
+    "z": 42,
+    "ry": 0,
+    "params": {
+      "drainGrate": false,
+      "pattern": "banded",
+      "tone": 0.36
+    }
+  },
+  {
+    "part": "plaza-paving-tile",
+    "x": -2,
+    "y": 0.132,
+    "z": 34,
+    "ry": 0,
+    "params": {
+      "drainGrate": false,
+      "pattern": "banded",
+      "tone": 0.28
+    }
+  },
+  {
+    "part": "plaza-paving-tile",
+    "x": -2,
+    "y": 0.132,
+    "z": 38,
+    "ry": 0,
+    "params": {
+      "drainGrate": false,
+      "pattern": "banded",
+      "tone": 0.38
+    }
+  },
+  {
+    "part": "plaza-paving-tile",
+    "x": -2,
+    "y": 0.132,
+    "z": 42,
+    "ry": 0,
+    "params": {
+      "drainGrate": false,
+      "pattern": "banded",
+      "tone": 0.29
+    }
+  },
+  {
+    "part": "plaza-paving-tile",
+    "x": 2,
+    "y": 0.132,
+    "z": 34,
+    "ry": 0,
+    "params": {
+      "drainGrate": false,
+      "pattern": "banded",
+      "tone": 0.26
+    }
+  },
+  {
+    "part": "plaza-paving-tile",
+    "x": 2,
+    "y": 0.132,
+    "z": 38,
+    "ry": 0,
+    "params": {
+      "drainGrate": false,
+      "pattern": "banded",
+      "tone": 0.29
+    }
+  },
+  {
+    "part": "plaza-paving-tile",
+    "x": 2,
+    "y": 0.132,
+    "z": 42,
+    "ry": 0,
+    "params": {
+      "drainGrate": false,
+      "tone": 0.4,
+      "pattern": "banded"
+    }
+  },
+  {
+    "part": "plaza-paving-tile",
+    "x": 6,
+    "y": 0.132,
+    "z": 34,
+    "ry": 0,
+    "params": {
+      "drainGrate": false,
+      "pattern": "banded",
+      "tone": 0.42
+    }
+  },
+  {
+    "part": "plaza-paving-tile",
+    "x": 6,
+    "y": 0.132,
+    "z": 38,
+    "ry": 0,
+    "params": {
+      "drainGrate": false,
+      "tone": 0.3,
+      "pattern": "banded"
+    }
+  },
+  {
+    "part": "plaza-paving-tile",
+    "x": 6,
+    "y": 0.132,
+    "z": 42,
+    "ry": 0,
+    "params": {
+      "pattern": "banded",
+      "drainGrate": true,
+      "tone": 0.37
+    }
+  },
+  {
+    "part": "car-park-tile",
+    "x": 12,
+    "y": 0.132,
+    "z": 36,
+    "ry": 90,
+    "params": {
+      "wheelStops": true,
+      "markings": "accessible-bay",
+      "colorway": "standard"
+    }
+  },
+  {
+    "part": "car-park-tile",
+    "x": 20,
+    "y": 0.132,
+    "z": 36,
+    "ry": 90,
+    "params": {
+      "markings": "bays",
+      "wheelStops": true,
+      "colorway": "standard"
+    }
+  },
+  {
+    "part": "car-park-tile",
+    "x": 28,
+    "y": 0.132,
+    "z": 36,
+    "ry": 90,
+    "params": {
+      "markings": "none",
+      "colorway": "standard",
+      "wheelStops": false
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 10,
+    "y": 0.132,
+    "z": 2,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "none",
+      "tone": 0.32
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 10,
+    "y": 0.132,
+    "z": 6,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "none",
+      "tone": 0.37
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 10,
+    "y": 0.132,
+    "z": 10,
+    "ry": 0,
+    "params": {
+      "tone": 0.5,
+      "kerbEdge": "none"
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 10,
+    "y": 0.132,
+    "z": 14,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "none",
+      "tone": 0.22
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 10,
+    "y": 0.132,
+    "z": 18,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "none",
+      "tone": 0.49
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 10,
+    "y": 0.132,
+    "z": 22,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "none",
+      "tone": 0.44
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 10,
+    "y": 0.132,
+    "z": 26,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "none",
+      "tone": 0.23
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 10,
+    "y": 0.132,
+    "z": 30,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "none",
+      "tone": 0.52
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 14,
+    "y": 0.132,
+    "z": 30,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.31
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 18,
+    "y": 0.132,
+    "z": 30,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.31
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 22,
+    "y": 0.132,
+    "z": 30,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.47
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 26,
+    "y": 0.062,
+    "z": 30,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "none",
+      "tone": 0.46
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 30,
+    "y": 0.062,
+    "z": 30,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "none",
+      "tone": 0.26
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 14,
+    "y": 0.132,
+    "z": 26,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "none",
+      "tone": 0.31
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 42,
+    "y": 0.132,
+    "z": 6,
+    "ry": -90,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.25
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 42,
+    "y": 0.132,
+    "z": 10,
+    "ry": -90,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.43
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 42,
+    "y": 0.132,
+    "z": 14,
+    "ry": -90,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.22
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 42,
+    "y": 0.132,
+    "z": 18,
+    "ry": -90,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.46
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 42,
+    "y": 0.132,
+    "z": 22,
+    "ry": -90,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.41
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 42,
+    "y": 0.132,
+    "z": 26,
+    "ry": -90,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.4
+    }
+  },
+  {
+    "part": "allotment-plot-tile",
+    "x": -46,
+    "y": 0.132,
+    "z": 16,
+    "ry": 90,
+    "params": {
+      "planting": "autumn",
+      "caneFrame": "teepee",
+      "tone": 0.46
+    }
+  },
+  {
+    "part": "allotment-plot-tile",
+    "x": -46,
+    "y": 0.132,
+    "z": 24,
+    "ry": 90,
+    "params": {
+      "planting": "summer",
+      "caneFrame": "a-frame",
+      "tone": 0.44
+    }
+  },
+  {
+    "part": "allotment-plot-tile",
+    "x": -36.4,
+    "y": 0.132,
+    "z": 22,
+    "ry": 90,
+    "params": {
+      "planting": "spring",
+      "caneFrame": "teepee",
+      "tone": 0.24
+    }
+  },
+  {
+    "part": "field-tile",
+    "x": 8,
+    "y": 0.132,
+    "z": 48,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "piece": "end",
+      "crop": "green-rows",
+      "rows": 6,
+      "tone": 0.45
+    }
+  },
+  {
+    "part": "field-tile",
+    "x": 16,
+    "y": 0.132,
+    "z": 48,
+    "ry": 0,
+    "params": {
+      "piece": "end",
+      "crop": "green-rows",
+      "rows": 6,
+      "tone": 0.34
+    }
+  },
+  {
+    "part": "field-tile",
+    "x": 8,
+    "y": 0.132,
+    "z": 56,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "piece": "end",
+      "crop": "ploughed",
+      "rows": 6,
+      "tone": 0.38
+    }
+  },
+  {
+    "part": "field-tile",
+    "x": 16,
+    "y": 0.132,
+    "z": 56,
+    "ry": 0,
+    "params": {
+      "piece": "end",
+      "crop": "ploughed",
+      "rows": 6,
+      "tone": 0.51
+    }
+  },
+  {
+    "part": "field-tile",
+    "x": 8,
+    "y": -0.768,
+    "z": 68,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "piece": "end",
+      "crop": "grain",
+      "tone": 0.5,
+      "rows": 6
+    }
+  },
+  {
+    "part": "field-tile",
+    "x": 16,
+    "y": -0.768,
+    "z": 68,
+    "ry": 0,
+    "params": {
+      "piece": "end",
+      "crop": "grain",
+      "rows": 6,
+      "tone": 0.34
+    }
+  },
+  {
+    "part": "field-tile",
+    "x": 26,
+    "y": 0.132,
+    "z": -52.4,
+    "ry": 0,
+    "params": {
+      "piece": "single",
+      "crop": "vegetables",
+      "rows": 6,
+      "tone": 0.4
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -38,
+    "y": 0.132,
+    "z": -34,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "none",
+      "tone": 0.44
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -38,
+    "y": 0.132,
+    "z": -30,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "none",
+      "tone": 0.21
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -38,
+    "y": 0.132,
+    "z": -26,
+    "ry": 0,
+    "params": {
+      "tone": 0.4,
+      "kerbEdge": "none"
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -38,
+    "y": 0.132,
+    "z": -22,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "none",
+      "tone": 0.49
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -38,
+    "y": 0.132,
+    "z": -18,
+    "ry": 0,
+    "params": {
+      "tone": 0.45,
+      "kerbEdge": "none"
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -38,
+    "y": 0.132,
+    "z": -14,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.23
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -34,
+    "y": 0.132,
+    "z": -34,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "none",
+      "tone": 0.35
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -34,
+    "y": 0.132,
+    "z": -14,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.31
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -30,
+    "y": 0.132,
+    "z": -34,
+    "ry": 0,
+    "params": {
+      "flagLayout": "staggered",
+      "kerbEdge": "none",
+      "tone": 0.27
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -30,
+    "y": 0.132,
+    "z": -14,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "one-side",
+      "flagLayout": "staggered",
+      "tone": 0.38
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -26,
+    "y": 0.132,
+    "z": -34,
+    "ry": 0,
+    "params": {
+      "flagLayout": "staggered",
+      "kerbEdge": "none",
+      "tone": 0.47
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -26,
+    "y": 0.132,
+    "z": -14,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.51
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -22,
+    "y": 0.132,
+    "z": -34,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "none",
+      "tone": 0.49
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -22,
+    "y": 0.132,
+    "z": -14,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.25
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -18,
+    "y": 0.132,
+    "z": -34,
+    "ry": 90,
+    "params": {
+      "kerbEdge": "one-side",
+      "flagLayout": "staggered",
+      "tone": 0.5
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -18,
+    "y": 0.132,
+    "z": -30,
+    "ry": 90,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.41
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -18,
+    "y": 0.132,
+    "z": -26,
+    "ry": 90,
+    "params": {
+      "kerbEdge": "one-side",
+      "flagLayout": "staggered",
+      "tone": 0.49
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -18,
+    "y": 0.132,
+    "z": -22,
+    "ry": 90,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.43
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -18,
+    "y": 0.132,
+    "z": -18,
+    "ry": 90,
+    "params": {
+      "kerbEdge": "one-side",
+      "flagLayout": "staggered",
+      "tone": 0.4
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -18,
+    "y": 0.132,
+    "z": -14,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "outside-corner",
+      "flagLayout": "staggered",
+      "tone": 0.24
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -18,
+    "y": 0.132,
+    "z": -58,
+    "ry": 90,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.42
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -18,
+    "y": 0.132,
+    "z": -54,
+    "ry": 90,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.46
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -18,
+    "y": 0.132,
+    "z": -50,
+    "ry": 90,
+    "params": {
+      "kerbEdge": "one-side",
+      "flagLayout": "staggered",
+      "tone": 0.24
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -18,
+    "y": 0.132,
+    "z": -46,
+    "ry": 90,
+    "params": {
+      "kerbEdge": "one-side",
+      "flagLayout": "staggered",
+      "tone": 0.52
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -18,
+    "y": 0.132,
+    "z": -42,
+    "ry": 90,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.34
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -18,
+    "y": 0.132,
+    "z": -38,
+    "ry": 90,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.27
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -6,
+    "y": 0.132,
+    "z": -34,
+    "ry": -90,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.54
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -6,
+    "y": 0.132,
+    "z": -30,
+    "ry": -90,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.34
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -6,
+    "y": 0.132,
+    "z": -26,
+    "ry": -90,
+    "params": {
+      "kerbEdge": "one-side",
+      "flagLayout": "staggered",
+      "tone": 0.28
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -6,
+    "y": 0.132,
+    "z": -22,
+    "ry": -90,
+    "params": {
+      "kerbEdge": "one-side",
+      "flagLayout": "staggered",
+      "tone": 0.54
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -6,
+    "y": 0.132,
+    "z": -18,
+    "ry": -90,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.37
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -6,
+    "y": 0.132,
+    "z": -14,
+    "ry": -90,
+    "params": {
+      "kerbEdge": "outside-corner",
+      "tone": 0.31
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -2,
+    "y": 0.132,
+    "z": -34,
+    "ry": 0,
+    "params": {
+      "tone": 0.4,
+      "kerbEdge": "none"
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -2,
+    "y": 0.132,
+    "z": -14,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.39
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 2,
+    "y": 0.132,
+    "z": -34,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "none",
+      "tone": 0.26
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 2,
+    "y": 0.132,
+    "z": -14,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.2
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 6,
+    "y": 0.132,
+    "z": -34,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "none",
+      "tone": 0.22
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 6,
+    "y": 0.132,
+    "z": -14,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.49
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 10,
+    "y": 0.132,
+    "z": -34,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "none",
+      "tone": 0.53
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 10,
+    "y": 0.132,
+    "z": -14,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.45
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 14,
+    "y": 0.132,
+    "z": -34,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "none",
+      "tone": 0.27
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 14,
+    "y": 0.132,
+    "z": -14,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.43
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 18,
+    "y": 0.132,
+    "z": -14,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.48
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 22,
+    "y": 0.132,
+    "z": -14,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.46
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 26,
+    "y": 0.132,
+    "z": -14,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.53
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 30,
+    "y": 0.132,
+    "z": -14,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.43
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -6,
+    "y": 0.132,
+    "z": -54,
+    "ry": -90,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.3
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 34,
+    "y": 0.132,
+    "z": -14,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.37
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 38,
+    "y": 0.132,
+    "z": -14,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.36
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -54,
+    "y": 0.132,
+    "z": -2,
+    "ry": 0,
+    "params": {
+      "flagLayout": "staggered",
+      "kerbEdge": "none",
+      "tone": 0.41
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -50,
+    "y": 0.132,
+    "z": -2,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "none",
+      "tone": 0.23
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -46,
+    "y": 0.132,
+    "z": -2,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "kerbEdge": "one-side",
+      "flagLayout": "staggered",
+      "tone": 0.51
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -42,
+    "y": 0.132,
+    "z": -2,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.55
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -38,
+    "y": 0.132,
+    "z": -2,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.49
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -34,
+    "y": 0.132,
+    "z": -2,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.44
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -30,
+    "y": 0.132,
+    "z": -2,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.24
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -26,
+    "y": 0.132,
+    "z": -2,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "kerbEdge": "one-side",
+      "flagLayout": "staggered",
+      "tone": 0.2
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -22,
+    "y": 0.132,
+    "z": -2,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.33
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -18,
+    "y": 0.132,
+    "z": -2,
+    "ry": 90,
+    "params": {
+      "kerbEdge": "outside-corner",
+      "flagLayout": "staggered",
+      "tone": 0.35
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -18,
+    "y": 0.132,
+    "z": 2,
+    "ry": 90,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.32
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -18,
+    "y": 0.132,
+    "z": 6,
+    "ry": 90,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.41
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -18,
+    "y": 0.132,
+    "z": 10,
+    "ry": 90,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.25
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -18,
+    "y": 0.132,
+    "z": 14,
+    "ry": 90,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.51
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -18,
+    "y": 0.132,
+    "z": 18,
+    "ry": 90,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.31
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -6,
+    "y": 0.132,
+    "z": -2,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "kerbEdge": "outside-corner",
+      "tone": 0.26
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": -2,
+    "y": 0.132,
+    "z": -2,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.4
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 2,
+    "y": 0.132,
+    "z": -2,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.27
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 6,
+    "y": 0.132,
+    "z": -2,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.49
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 10,
+    "y": 0.132,
+    "z": -2,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.32
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 14,
+    "y": 0.132,
+    "z": -2,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.25
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 18,
+    "y": 0.132,
+    "z": -2,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.28
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 22,
+    "y": 0.132,
+    "z": -2,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "kerbEdge": "one-side",
+      "flagLayout": "staggered",
+      "tone": 0.52
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 26,
+    "y": 0.132,
+    "z": -2,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "kerbEdge": "one-side",
+      "tone": 0.28
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 30,
+    "y": 0.132,
+    "z": -2,
+    "ry": 90,
+    "params": {
+      "kerbEdge": "outside-corner",
+      "tone": 0.52
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 42,
+    "y": 0.132,
+    "z": 2,
+    "ry": -90,
+    "params": {
+      "kerbEdge": "one-side",
+      "flagLayout": "staggered",
+      "tone": 0.39
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 46,
+    "y": 0.132,
+    "z": 2,
+    "ry": 0,
+    "params": {
+      "kerbEdge": "none",
+      "tone": 0.34
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 50,
+    "y": 0.132,
+    "z": 2,
+    "ry": 0,
+    "params": {
+      "tone": 0.2,
+      "kerbEdge": "none"
+    }
+  },
+  {
+    "part": "pavement-tile",
+    "x": 54,
+    "y": 0.132,
+    "z": 2,
+    "ry": 0,
+    "params": {
+      "flagLayout": "staggered",
+      "kerbEdge": "none",
+      "tone": 0.37
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": -44,
+    "y": 0.132,
+    "z": -8,
+    "ry": 90,
+    "params": {
+      "piece": "dead-end"
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": -36,
+    "y": 0.132,
+    "z": -8,
+    "ry": 90,
+    "params": {
+      "piece": "straight"
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": -28,
+    "y": 0.132,
+    "z": -8,
+    "ry": 90,
+    "params": {
+      "piece": "straight"
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": -20,
+    "y": 0.132,
+    "z": -8,
+    "ry": 90,
+    "params": {
+      "piece": "straight"
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": -12,
+    "y": 0.132,
+    "z": -8,
+    "ry": 0,
+    "params": {
+      "piece": "crossroads",
+      "crossings": true
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": -4,
+    "y": 0.132,
+    "z": -8,
+    "ry": 90,
+    "params": {
+      "piece": "straight"
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": 4,
+    "y": 0.132,
+    "z": -8,
+    "ry": 90,
+    "params": {
+      "piece": "straight"
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": 12,
+    "y": 0.132,
+    "z": -8,
+    "ry": 90,
+    "params": {
+      "piece": "straight",
+      "wear": 0.33
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": 20,
+    "y": 0.132,
+    "z": -8,
+    "ry": 90,
+    "params": {
+      "piece": "straight",
+      "wear": 0.57
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": 28,
+    "y": 0.132,
+    "z": -8,
+    "ry": 90,
+    "params": {
+      "piece": "straight",
+      "wear": 0.45
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": 36,
+    "y": 0.132,
+    "z": -8,
+    "ry": -90,
+    "params": {
+      "piece": "bend"
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": 36,
+    "y": 0.132,
+    "z": 0,
+    "ry": 0,
+    "params": {
+      "piece": "straight"
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": 36,
+    "y": 0.132,
+    "z": 8,
+    "ry": 0,
+    "params": {
+      "piece": "straight"
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": 36,
+    "y": 0.132,
+    "z": 16,
+    "ry": 0,
+    "params": {
+      "piece": "straight"
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": 36,
+    "y": 0.132,
+    "z": 24,
+    "ry": 0,
+    "params": {
+      "piece": "straight"
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": 36,
+    "y": 0.132,
+    "z": 30,
+    "ry": 0,
+    "params": {
+      "piece": "straight",
+      "length": 4,
+      "wear": 0.54
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": 36,
+    "y": 0.132,
+    "z": 36,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "piece": "t-junction"
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": -12,
+    "y": 0.132,
+    "z": -64,
+    "ry": 0,
+    "params": {
+      "piece": "dead-end"
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": -12,
+    "y": 0.132,
+    "z": -56,
+    "ry": 0,
+    "params": {
+      "piece": "straight",
+      "wear": 0.56
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": -12,
+    "y": 0.132,
+    "z": -48,
+    "ry": 0,
+    "params": {
+      "piece": "straight"
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": -12,
+    "y": 0.132,
+    "z": -40,
+    "ry": 0,
+    "params": {
+      "piece": "straight"
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": -12,
+    "y": 0.132,
+    "z": -32,
+    "ry": 0,
+    "params": {
+      "piece": "straight"
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": -12,
+    "y": 0.132,
+    "z": -24,
+    "ry": 0,
+    "params": {
+      "piece": "straight"
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": -12,
+    "y": 0.132,
+    "z": -16,
+    "ry": 0,
+    "params": {
+      "piece": "straight",
+      "wear": 0.59
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": -12,
+    "y": 0.132,
+    "z": 0,
+    "ry": 0,
+    "params": {
+      "piece": "straight",
+      "wear": 0.51
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": -12,
+    "y": 0.132,
+    "z": 8,
+    "ry": 0,
+    "params": {
+      "piece": "straight"
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": -12,
+    "y": 0.132,
+    "z": 16,
+    "ry": 0,
+    "params": {
+      "piece": "straight",
+      "wear": 0.3
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": -12,
+    "y": 0.132,
+    "z": 24,
+    "ry": 0,
+    "params": {
+      "piece": "straight"
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": -12,
+    "y": 0.132,
+    "z": 32,
+    "ry": 0,
+    "params": {
+      "piece": "straight"
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": -12,
+    "y": 0.132,
+    "z": 40,
+    "ry": 0,
+    "params": {
+      "piece": "straight"
+    }
+  },
+  {
+    "part": "two-lane-road-tile",
+    "x": -12,
+    "y": 0.132,
+    "z": 48,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "piece": "dead-end"
+    }
+  },
+  {
+    "part": "single-track-lane-tile",
+    "x": 36,
+    "y": 0.132,
+    "z": 42,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "piece": "taper",
+      "surface": "asphalt"
+    }
+  },
+  {
+    "part": "single-track-lane-tile",
+    "x": 36,
+    "y": 0.132,
+    "z": 48,
+    "ry": 0,
+    "params": {
+      "piece": "straight",
+      "surface": "asphalt",
+      "length": 8
+    }
+  },
+  {
+    "part": "single-track-lane-tile",
+    "x": 36,
+    "y": 0.132,
+    "z": 54,
+    "ry": 0,
+    "params": {
+      "piece": "passing-place",
+      "surface": "asphalt"
+    }
+  },
+  {
+    "part": "single-track-lane-tile",
+    "x": 36,
+    "y": 0.132,
+    "z": 60,
+    "ry": 0,
+    "params": {
+      "piece": "straight",
+      "surface": "asphalt",
+      "length": 8
+    }
+  },
+  {
+    "part": "single-track-lane-tile",
+    "x": 36,
+    "y": 0.132,
+    "z": 66,
+    "ry": 0,
+    "params": {
+      "piece": "straight",
+      "surface": "asphalt"
+    }
+  },
+  {
+    "part": "tower-skybridge",
+    "x": 6,
+    "y": 16.02,
+    "z": -42,
+    "ry": 90,
+    "params": {
+      "span": 20,
+      "embed": 1.5,
+      "colorway": "marunouchi-slate"
+    }
+  },
+  {
+    "part": "plaza-fountain",
+    "x": 0,
+    "y": 0.184,
+    "z": 38,
+    "ry": 0,
+    "params": {
+      "colorway": "warm-limestone",
+      "diameter": 8.4,
+      "tiers": "two"
+    }
+  },
+  {
+    "part": "contemporary-street-lamp",
+    "x": -34,
+    "y": 0.184,
+    "z": -12.55,
+    "ry": 0,
+    "params": {
+      "colorway": "galvanized",
+      "arms": "single",
+      "height": 8,
+      "outreach": 2.2
+    }
+  },
+  {
+    "part": "street-tree-in-grate",
+    "x": -30,
+    "y": 0.184,
+    "z": -13.6,
+    "ry": 6.5,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "size": "young",
+      "colorway": "civic-green"
+    }
+  },
+  {
+    "part": "contemporary-street-lamp",
+    "x": -22,
+    "y": 0.184,
+    "z": -12.55,
+    "ry": 0,
+    "params": {
+      "colorway": "galvanized",
+      "arms": "single",
+      "height": 8,
+      "outreach": 2.2
+    }
+  },
+  {
+    "part": "contemporary-street-lamp",
+    "x": -16.55,
+    "y": 0.184,
+    "z": -34,
+    "ry": 90,
+    "params": {
+      "colorway": "galvanized",
+      "arms": "single",
+      "height": 8,
+      "outreach": 2.2
+    }
+  },
+  {
+    "part": "street-tree-in-grate",
+    "x": -17.6,
+    "y": 0.184,
+    "z": -30,
+    "ry": 57.2,
+    "params": {
+      "size": "young",
+      "colorway": "civic-green"
+    }
+  },
+  {
+    "part": "contemporary-street-lamp",
+    "x": -16.55,
+    "y": 0.184,
+    "z": -22,
+    "ry": 90,
+    "params": {
+      "colorway": "galvanized",
+      "arms": "single",
+      "height": 8,
+      "outreach": 2.2
+    }
+  },
+  {
+    "part": "contemporary-street-lamp",
+    "x": -16.55,
+    "y": 0.184,
+    "z": -58,
+    "ry": 90,
+    "params": {
+      "colorway": "galvanized",
+      "arms": "single",
+      "height": 8,
+      "outreach": 2.2
+    }
+  },
+  {
+    "part": "street-tree-in-grate",
+    "x": -17.6,
+    "y": 0.184,
+    "z": -54,
+    "ry": 14.2,
+    "params": {
+      "size": "mature",
+      "colorway": "deep-linden"
+    }
+  },
+  {
+    "part": "litter-bin",
+    "x": -16.5,
+    "y": 0.184,
+    "z": -48.8,
+    "ry": 90,
+    "params": {
+      "colorway": "dark-green"
+    }
+  },
+  {
+    "part": "contemporary-street-lamp",
+    "x": -16.55,
+    "y": 0.184,
+    "z": -46,
+    "ry": 90,
+    "params": {
+      "colorway": "galvanized",
+      "arms": "single",
+      "height": 8,
+      "outreach": 2.2
+    }
+  },
+  {
+    "part": "contemporary-street-lamp",
+    "x": -7.45,
+    "y": 0.184,
+    "z": -34,
+    "ry": -90,
+    "params": {
+      "colorway": "galvanized",
+      "arms": "single",
+      "height": 8,
+      "outreach": 2.2
+    }
+  },
+  {
+    "part": "street-tree-in-grate",
+    "x": -6.4,
+    "y": 0.184,
+    "z": -30,
+    "ry": 63.2,
+    "params": {
+      "colorway": "deep-linden",
+      "size": "young"
+    }
+  },
+  {
+    "part": "contemporary-street-lamp",
+    "x": -7.45,
+    "y": 0.184,
+    "z": -22,
+    "ry": -90,
+    "params": {
+      "colorway": "galvanized",
+      "arms": "single",
+      "height": 8,
+      "outreach": 2.2
+    }
+  },
+  {
+    "part": "contemporary-street-lamp",
+    "x": 14,
+    "y": 0.184,
+    "z": -12.55,
+    "ry": 0,
+    "params": {
+      "colorway": "galvanized",
+      "arms": "single",
+      "height": 8,
+      "outreach": 2.2
+    }
+  },
+  {
+    "part": "street-tree-in-grate",
+    "x": 18,
+    "y": 0.184,
+    "z": -13.6,
+    "ry": 16.7,
+    "params": {
+      "size": "young",
+      "colorway": "civic-green"
+    }
+  },
+  {
+    "part": "street-tree-in-grate",
+    "x": 30,
+    "y": 0.184,
+    "z": -13.6,
+    "ry": 71.9,
+    "params": {
+      "colorway": "deep-linden",
+      "size": "young"
+    }
+  },
+  {
+    "part": "street-tree-in-grate",
+    "x": -6.4,
+    "y": 0.184,
+    "z": -54,
+    "ry": 6.1,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "colorway": "deep-linden",
+      "size": "young"
+    }
+  },
+  {
+    "part": "contemporary-street-lamp",
+    "x": 38,
+    "y": 0.184,
+    "z": -12.55,
+    "ry": 0,
+    "params": {
+      "colorway": "galvanized",
+      "arms": "single",
+      "height": 8,
+      "outreach": 2.2
+    }
+  },
+  {
+    "part": "contemporary-street-lamp",
+    "x": -46,
+    "y": 0.184,
+    "z": -3.45,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "colorway": "galvanized",
+      "arms": "single",
+      "height": 8,
+      "outreach": 2.2
+    }
+  },
+  {
+    "part": "litter-bin",
+    "x": -39.2,
+    "y": 0.184,
+    "z": -3.5,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "colorway": "dark-green"
+    }
+  },
+  {
+    "part": "contemporary-street-lamp",
+    "x": -34,
+    "y": 0.184,
+    "z": -3.45,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "colorway": "galvanized",
+      "arms": "single",
+      "height": 8,
+      "outreach": 2.2
+    }
+  },
+  {
+    "part": "street-tree-in-grate",
+    "x": -30,
+    "y": 0.184,
+    "z": -2.4,
+    "ry": 75.5,
+    "params": {
+      "colorway": "deep-linden",
+      "size": "young"
+    }
+  },
+  {
+    "part": "contemporary-street-lamp",
+    "x": -22,
+    "y": 0.184,
+    "z": -3.45,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "colorway": "galvanized",
+      "arms": "single",
+      "height": 8,
+      "outreach": 2.2
+    }
+  },
+  {
+    "part": "contemporary-street-lamp",
+    "x": -16.55,
+    "y": 0.184,
+    "z": 2,
+    "ry": 90,
+    "params": {
+      "colorway": "galvanized",
+      "arms": "single",
+      "height": 8,
+      "outreach": 2.2
+    }
+  },
+  {
+    "part": "street-tree-in-grate",
+    "x": -17.6,
+    "y": 0.184,
+    "z": 6,
+    "ry": 72.9,
+    "params": {
+      "size": "young",
+      "colorway": "civic-green"
+    }
+  },
+  {
+    "part": "contemporary-street-lamp",
+    "x": -16.55,
+    "y": 0.184,
+    "z": 14,
+    "ry": 90,
+    "params": {
+      "colorway": "galvanized",
+      "arms": "single",
+      "height": 8,
+      "outreach": 2.2
+    }
+  },
+  {
+    "part": "street-tree-in-grate",
+    "x": -17.6,
+    "y": 0.184,
+    "z": 18,
+    "ry": 33.5,
+    "params": {
+      "size": "mature",
+      "colorway": "deep-linden"
+    }
+  },
+  {
+    "part": "contemporary-street-lamp",
+    "x": 14,
+    "y": 0.184,
+    "z": -3.45,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "colorway": "galvanized",
+      "arms": "single",
+      "height": 8,
+      "outreach": 2.2
+    }
+  },
+  {
+    "part": "contemporary-street-lamp",
+    "x": 26,
+    "y": 0.184,
+    "z": -3.45,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "colorway": "galvanized",
+      "arms": "single",
+      "height": 8,
+      "outreach": 2.2
+    }
+  },
+  {
+    "part": "contemporary-street-lamp",
+    "x": 40.55,
+    "y": 0.184,
+    "z": 2,
+    "ry": -90,
+    "params": {
+      "colorway": "galvanized",
+      "arms": "single",
+      "height": 8,
+      "outreach": 2.2
+    }
+  },
+  {
+    "part": "traffic-light-pole",
+    "x": -16.5,
+    "y": 0.184,
+    "z": -12.5,
+    "ry": 90,
+    "params": {
+      "signal": "green",
+      "colorway": "charcoal"
+    }
+  },
+  {
+    "part": "traffic-light-pole",
+    "x": -7.5,
+    "y": 0.184,
+    "z": -12.5,
+    "ry": 0,
+    "params": {
+      "signal": "red",
+      "colorway": "charcoal"
+    }
+  },
+  {
+    "part": "traffic-light-pole",
+    "x": -7.5,
+    "y": 0.184,
+    "z": -3.5,
+    "ry": -90,
+    "params": {
+      "signal": "green",
+      "colorway": "charcoal"
+    }
+  },
+  {
+    "part": "traffic-light-pole",
+    "x": -16.5,
+    "y": 0.184,
+    "z": -3.5,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "signal": "red",
+      "colorway": "charcoal"
+    }
+  },
+  {
+    "part": "bus-stop-shelter",
+    "x": 4,
+    "y": 0.184,
+    "z": -13.45,
+    "ry": 0,
+    "params": {
+      "colorway": "transit-blue",
+      "bays": 3
+    }
+  },
+  {
+    "part": "single-deck-city-bus",
+    "x": 3,
+    "y": 0.184,
+    "z": -10,
+    "ry": -90
+  },
+  {
+    "part": "road-sign-post",
+    "x": 24.4,
+    "y": 0.184,
+    "z": 32.8,
+    "ry": 0,
+    "params": {
+      "pictogram": "parked-car",
+      "colorway": "blue-info",
+      "shape": "rectangle"
+    }
+  },
+  {
+    "part": "road-sign-post",
+    "x": 28.3,
+    "y": 0.184,
+    "z": -12.7,
+    "ry": 0,
+    "params": {
+      "shape": "triangle",
+      "pictogram": "crossing",
+      "colorway": "red-warning"
+    }
+  },
+  {
+    "part": "road-sign-post",
+    "x": -16.5,
+    "y": 0.184,
+    "z": -38.6,
+    "ry": 90,
+    "params": {
+      "colorway": "white-sign",
+      "shape": "rectangle",
+      "pictogram": "arrow"
+    }
+  },
+  {
+    "part": "museum-forecourt-sculpture",
+    "x": -22.5,
+    "y": 0.184,
+    "z": -34,
+    "ry": 90
+  },
+  {
+    "part": "bollard",
+    "x": -7.4,
+    "y": 0.184,
+    "z": 33,
+    "ry": 0,
+    "params": {
+      "colorway": "charcoal-steel",
+      "style": "round"
+    }
+  },
+  {
+    "part": "bollard",
+    "x": -7.4,
+    "y": 0.184,
+    "z": 35.5,
+    "ry": 0,
+    "params": {
+      "colorway": "charcoal-steel",
+      "style": "round"
+    }
+  },
+  {
+    "part": "bollard",
+    "x": -7.4,
+    "y": 0.184,
+    "z": 38,
+    "ry": 0,
+    "params": {
+      "colorway": "charcoal-steel",
+      "style": "round"
+    }
+  },
+  {
+    "part": "bollard",
+    "x": -7.4,
+    "y": 0.184,
+    "z": 40.5,
+    "ry": 0,
+    "params": {
+      "colorway": "charcoal-steel",
+      "style": "round"
+    }
+  },
+  {
+    "part": "bollard",
+    "x": -7.4,
+    "y": 0.184,
+    "z": 43,
+    "ry": 0,
+    "params": {
+      "colorway": "charcoal-steel",
+      "style": "round"
+    }
+  },
+  {
+    "part": "park-bench",
+    "x": -5.5,
+    "y": 0.184,
+    "z": 38,
+    "ry": 90,
+    "params": {
+      "colorway": "civic-cedar",
+      "back": "backed"
+    }
+  },
+  {
+    "part": "park-bench",
+    "x": 5.5,
+    "y": 0.184,
+    "z": 38,
+    "ry": -90,
+    "params": {
+      "colorway": "civic-cedar",
+      "back": "backed"
+    }
+  },
+  {
+    "part": "litter-bin",
+    "x": -5.5,
+    "y": 0.184,
+    "z": 40.2,
+    "ry": 0,
+    "params": {
+      "shape": "square",
+      "colorway": "dark-green"
+    }
+  },
+  {
+    "part": "litter-bin",
+    "x": 5.5,
+    "y": 0.184,
+    "z": 35.8,
+    "ry": 0,
+    "params": {
+      "colorway": "grey"
+    }
+  },
+  {
+    "part": "street-tree-in-grate",
+    "x": -6,
+    "y": 0.184,
+    "z": 42.8,
+    "ry": 22.9,
+    "params": {
+      "size": "mature",
+      "colorway": "galvanized-maple"
+    }
+  },
+  {
+    "part": "street-tree-in-grate",
+    "x": 9.8,
+    "y": 0.184,
+    "z": 24.5,
+    "ry": 63,
+    "params": {
+      "size": "mature",
+      "colorway": "civic-green",
+      "season": "summer"
+    }
+  },
+  {
+    "part": "contemporary-street-lamp",
+    "x": 32.5,
+    "y": 0.184,
+    "z": 4,
+    "ry": 90,
+    "params": {
+      "colorway": "galvanized",
+      "arms": "single",
+      "height": 8,
+      "outreach": 2.2
+    }
+  },
+  {
+    "part": "contemporary-street-lamp",
+    "x": 32.5,
+    "y": 0.184,
+    "z": 14,
+    "ry": 90,
+    "params": {
+      "colorway": "galvanized",
+      "arms": "single",
+      "height": 8,
+      "outreach": 2.2
+    }
+  },
+  {
+    "part": "contemporary-street-lamp",
+    "x": 32.5,
+    "y": 0.184,
+    "z": 24,
+    "ry": 90,
+    "params": {
+      "colorway": "galvanized",
+      "arms": "single",
+      "height": 8,
+      "outreach": 2.2
+    }
+  },
+  {
+    "part": "street-tree-in-grate",
+    "x": 40.9,
+    "y": 0.184,
+    "z": 22.6,
+    "ry": 40.1,
+    "params": {
+      "size": "mature",
+      "colorway": "civic-green"
+    }
+  },
+  {
+    "part": "street-tree-in-grate",
+    "x": 40.9,
+    "y": 0.184,
+    "z": 26.6,
+    "ry": 65.4,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "size": "young",
+      "colorway": "civic-green"
+    }
+  },
+  {
+    "part": "recycling-bank-bin",
+    "x": 9.2,
+    "y": 0.184,
+    "z": 33,
+    "ry": 0,
+    "params": {
+      "stream": "glass",
+      "colorway": "glass-olive"
+    }
+  },
+  {
+    "part": "recycling-bank-bin",
+    "x": 11,
+    "y": 0.184,
+    "z": 33,
+    "ry": 0,
+    "params": {
+      "stream": "paper",
+      "colorway": "paper-blue"
+    }
+  },
+  {
+    "part": "recycling-bank-bin",
+    "x": 12.8,
+    "y": 0.184,
+    "z": 33,
+    "ry": 0,
+    "params": {
+      "colorway": "mixed-recycling",
+      "stream": "mixed-recycling"
+    }
+  },
+  {
+    "part": "parked-bicycle",
+    "x": 21,
+    "y": 0.184,
+    "z": -14.6,
+    "ry": 0,
+    "params": {
+      "colorway": "forest-green",
+      "frameStyle": "diamond",
+      "basket": false
+    }
+  },
+  {
+    "part": "parked-bicycle",
+    "x": 22.2,
+    "y": 0.184,
+    "z": -14.6,
+    "ry": 0,
+    "params": {
+      "colorway": "ochre-gold",
+      "frameStyle": "diamond",
+      "basket": false
+    }
+  },
+  {
+    "part": "parked-bicycle",
+    "x": 23.4,
+    "y": 0.184,
+    "z": -14.6,
+    "ry": 0,
+    "params": {
+      "frameStyle": "step-through",
+      "basket": true,
+      "colorway": "cream-classic"
+    }
+  },
+  {
+    "part": "saloon-car",
+    "x": -30,
+    "y": 0.184,
+    "z": -6,
+    "ry": 90,
+    "params": {
+      "colorway": "copper-red"
+    }
+  },
+  {
+    "part": "small-hatchback-car",
+    "x": -14,
+    "y": 0.184,
+    "z": 14,
+    "ry": 0,
+    "params": {
+      "colorway": "sage-green"
+    }
+  },
+  {
+    "part": "small-hatchback-car",
+    "x": -10,
+    "y": 0.184,
+    "z": -26,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "bodyTrim": "crossover",
+      "colorway": "ochre-gold"
+    }
+  },
+  {
+    "part": "delivery-van",
+    "x": 38,
+    "y": 0.184,
+    "z": 14,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "roofHeight": "standard",
+      "colorway": "postal-ochre"
+    }
+  },
+  {
+    "part": "box-truck",
+    "x": -10,
+    "y": 0.184,
+    "z": -50,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "rearDoor": "tail-lift",
+      "colorway": "country-green"
+    }
+  },
+  {
+    "part": "container-truck",
+    "x": 20,
+    "y": 0.184,
+    "z": -6,
+    "ry": 90,
+    "params": {
+      "trailerLength": "20ft",
+      "colorway": "port-blue",
+      "load": "20ft"
+    }
+  },
+  {
+    "part": "small-hatchback-car",
+    "x": 14,
+    "y": 0.184,
+    "z": 39,
+    "ry": -90,
+    "params": {
+      "colorway": "slate-charcoal",
+      "roofLoad": "none"
+    }
+  },
+  {
+    "part": "small-hatchback-car",
+    "x": 18,
+    "y": 0.184,
+    "z": 35,
+    "ry": 90,
+    "params": {
+      "roofLoad": "rails",
+      "colorway": "warm-silver"
+    }
+  },
+  {
+    "part": "small-hatchback-car",
+    "x": 18,
+    "y": 0.184,
+    "z": 39,
+    "ry": 90,
+    "params": {
+      "colorway": "cobalt-blue",
+      "roofLoad": "none"
+    }
+  },
+  {
+    "part": "small-hatchback-car",
+    "x": 22,
+    "y": 0.184,
+    "z": 37,
+    "ry": -90,
+    "params": {
+      "colorway": "copper-terracotta",
+      "roofLoad": "none"
+    }
+  },
+  {
+    "part": "box-truck",
+    "x": 28.4,
+    "y": 0.184,
+    "z": 36.6,
+    "ry": 0,
+    "params": {
+      "colorway": "fleet-white",
+      "rearDoor": "roller"
+    }
+  },
+  {
+    "part": "allotment-hut",
+    "x": -30.4,
+    "y": 0.116,
+    "z": 14.6,
+    "ry": 0,
+    "params": {
+      "colorway": "faded-blue",
+      "roofStyle": "pent"
+    }
+  },
+  {
+    "part": "glasshouse",
+    "x": -37,
+    "y": 0.116,
+    "z": 14.3,
+    "ry": 0,
+    "params": {
+      "colorway": "white-painted",
+      "plantDensity": "full"
+    }
+  },
+  {
+    "part": "barn",
+    "x": 26,
+    "y": 0.116,
+    "z": 51.5,
+    "ry": -5.7,
+    "rx": -180,
+    "rz": -180
+  },
+  {
+    "part": "corrugated-grain-bin",
+    "x": 31.4,
+    "y": 0.116,
+    "z": 62.2,
+    "ry": 0,
+    "params": {
+      "colorway": "galvanized",
+      "height": 5.6
+    }
+  },
+  {
+    "part": "corrugated-grain-bin",
+    "x": 26.8,
+    "y": 0.105,
+    "z": 62.4,
+    "ry": 0,
+    "params": {
+      "colorway": "painted-farm",
+      "height": 4.4,
+      "ladder": "none"
+    }
+  },
+  {
+    "part": "hedgerow-run",
+    "x": 24,
+    "y": -0.004,
+    "z": 41.4,
+    "ry": 0,
+    "params": {
+      "colorway": "woodland",
+      "piece": "run"
+    }
+  },
+  {
+    "part": "hedgerow-run",
+    "x": 28,
+    "y": -0.004,
+    "z": 41.4,
+    "ry": 0,
+    "params": {
+      "colorway": "woodland",
+      "piece": "run"
+    }
+  },
+  {
+    "part": "hedgerow-run",
+    "x": -57.4,
+    "y": 0.057,
+    "z": 2,
+    "ry": 90,
+    "params": {
+      "piece": "run",
+      "colorway": "meadow",
+      "tree": "none"
+    }
+  },
+  {
+    "part": "hedgerow-run",
+    "x": -57.4,
+    "y": 0.116,
+    "z": 6,
+    "ry": 90,
+    "params": {
+      "tree": "small",
+      "piece": "run",
+      "colorway": "meadow"
+    }
+  },
+  {
+    "part": "hedgerow-run",
+    "x": -57.4,
+    "y": 0.116,
+    "z": 10,
+    "ry": 90,
+    "params": {
+      "piece": "run",
+      "colorway": "meadow",
+      "tree": "none"
+    }
+  },
+  {
+    "part": "open-machine-shed",
+    "x": 46.5,
+    "y": 0.107,
+    "z": 41.5,
+    "ry": -6.9
+  },
+  {
+    "part": "farmhouse",
+    "x": 46.2,
+    "y": 0.128,
+    "z": 55.9,
+    "ry": 1.7,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "colorway": "cream-timber",
+      "roofStyle": "gable"
+    }
+  },
+  {
+    "part": "farm-tractor",
+    "x": 39.3,
+    "y": 0.116,
+    "z": 48.6,
+    "ry": 71.6,
+    "params": {
+      "trailer": "trailer",
+      "colorway": "green"
+    }
+  },
+  {
+    "part": "post-and-rail-fence",
+    "x": 44,
+    "y": 0.116,
+    "z": 51.4,
+    "ry": 0,
+    "params": {
+      "colorway": "seasoned-oak",
+      "gate": "none"
+    }
+  },
+  {
+    "part": "post-and-rail-fence",
+    "x": 48,
+    "y": 0.116,
+    "z": 51.4,
+    "ry": 0,
+    "params": {
+      "gate": "field-gate",
+      "colorway": "seasoned-oak"
+    }
+  },
+  {
+    "part": "post-and-rail-fence",
+    "x": 52,
+    "y": 0.116,
+    "z": 51.4,
+    "ry": 0,
+    "params": {
+      "colorway": "seasoned-oak",
+      "gate": "none"
+    }
+  },
+  {
+    "part": "post-and-rail-fence",
+    "x": 32.9,
+    "y": 0.116,
+    "z": 46,
+    "ry": 90,
+    "params": {
+      "colorway": "seasoned-oak",
+      "gate": "none"
+    }
+  },
+  {
+    "part": "post-and-rail-fence",
+    "x": 32.9,
+    "y": 0.116,
+    "z": 50,
+    "ry": 90,
+    "params": {
+      "colorway": "seasoned-oak",
+      "gate": "none"
+    }
+  },
+  {
+    "part": "hedgerow-run",
+    "x": 56,
+    "y": 0.116,
+    "z": 49.5,
+    "ry": 90,
+    "params": {
+      "colorway": "late-summer",
+      "piece": "run"
+    }
+  },
+  {
+    "part": "hedgerow-run",
+    "x": 56,
+    "y": 0.116,
+    "z": 53.5,
+    "ry": 90,
+    "params": {
+      "colorway": "late-summer",
+      "piece": "run"
+    }
+  },
+  {
+    "part": "orchard-fruit-tree",
+    "x": 44,
+    "y": 0.116,
+    "z": 33.2,
+    "ry": 18.8,
+    "params": {
+      "fruit": "apple",
+      "season": "fruit"
+    }
+  },
+  {
+    "part": "orchard-fruit-tree",
+    "x": 48.6,
+    "y": 0.116,
+    "z": 32.8,
+    "ry": 49.4,
+    "params": {
+      "fruit": "pear",
+      "season": "fruit"
+    }
+  },
+  {
+    "part": "orchard-fruit-tree",
+    "x": 53.2,
+    "y": 0.116,
+    "z": 33.4,
+    "ry": -73.7,
+    "rx": 180,
+    "rz": 180,
+    "params": {
+      "fruit": "apple",
+      "season": "fruit"
+    }
+  },
+  {
+    "part": "orchard-fruit-tree",
+    "x": 57.4,
+    "y": 0.116,
+    "z": 33.9,
+    "ry": -65.9,
+    "rx": 180,
+    "rz": 180,
+    "params": {
+      "fruit": "plum",
+      "season": "fruit"
+    }
+  },
+  {
+    "part": "wind-turbine",
+    "x": 60,
+    "y": 0.122,
+    "z": -15,
+    "ry": 14.3,
+    "params": {
+      "colorway": "plain-white"
+    }
+  },
+  {
+    "part": "post-and-rail-fence",
+    "x": 6,
+    "y": -0.004,
+    "z": 44.2,
+    "ry": 0,
+    "params": {
+      "colorway": "seasoned-oak",
+      "gate": "none"
+    }
+  },
+  {
+    "part": "hedgerow-run",
+    "x": 10,
+    "y": -0.004,
+    "z": 42.6,
+    "ry": 0,
+    "params": {
+      "piece": "run",
+      "colorway": "meadow"
+    }
+  },
+  {
+    "part": "hedgerow-run",
+    "x": 14,
+    "y": 0.005,
+    "z": 42.6,
+    "ry": 0,
+    "params": {
+      "piece": "run",
+      "colorway": "meadow"
+    }
+  },
+  {
+    "part": "hedgerow-run",
+    "x": 18,
+    "y": 0.008,
+    "z": 42.6,
+    "ry": 0,
+    "params": {
+      "piece": "run",
+      "colorway": "meadow"
+    }
+  },
+  {
+    "part": "hedgerow-run",
+    "x": 6,
+    "y": -0.59,
+    "z": 60.6,
+    "ry": 0,
+    "params": {
+      "piece": "run",
+      "colorway": "meadow"
+    }
+  },
+  {
+    "part": "hedgerow-run",
+    "x": 10,
+    "y": -0.59,
+    "z": 60.6,
+    "ry": 0,
+    "params": {
+      "piece": "run",
+      "colorway": "meadow"
+    }
+  },
+  {
+    "part": "hedgerow-run",
+    "x": 14,
+    "y": -0.59,
+    "z": 60.6,
+    "ry": 0,
+    "params": {
+      "piece": "run",
+      "colorway": "meadow"
+    }
+  },
+  {
+    "part": "hedgerow-run",
+    "x": 18,
+    "y": -0.59,
+    "z": 60.6,
+    "ry": 0,
+    "params": {
+      "piece": "run",
+      "colorway": "meadow"
+    }
+  },
+  {
+    "part": "low-stone-wall-run",
+    "x": 2,
+    "y": -0.004,
+    "z": 46,
+    "ry": 90,
+    "params": {
+      "colorway": "fieldstone",
+      "piece": "straight",
+      "height": 1
+    }
+  },
+  {
+    "part": "low-stone-wall-run",
+    "x": 2,
+    "y": 0.116,
+    "z": 50,
+    "ry": 90,
+    "params": {
+      "colorway": "fieldstone",
+      "piece": "straight",
+      "height": 1
+    }
+  },
+  {
+    "part": "low-stone-wall-run",
+    "x": 2,
+    "y": 0.072,
+    "z": 54,
+    "ry": 90,
+    "params": {
+      "colorway": "fieldstone",
+      "piece": "straight",
+      "height": 1
+    }
+  },
+  {
+    "part": "low-stone-wall-run",
+    "x": 2,
+    "y": -0.058,
+    "z": 58,
+    "ry": -90,
+    "params": {
+      "colorway": "fieldstone",
+      "piece": "end",
+      "height": 1
+    }
+  },
+  {
+    "part": "post-and-rail-fence",
+    "x": 21,
+    "y": 0.116,
+    "z": 46,
+    "ry": 90,
+    "params": {
+      "colorway": "seasoned-oak",
+      "gate": "none"
+    }
+  },
+  {
+    "part": "post-and-rail-fence",
+    "x": 21,
+    "y": 0.116,
+    "z": 50,
+    "ry": 90,
+    "params": {
+      "colorway": "seasoned-oak",
+      "gate": "none"
+    }
+  },
+  {
+    "part": "post-and-rail-fence",
+    "x": 21,
+    "y": 0.116,
+    "z": 54,
+    "ry": 90,
+    "params": {
+      "gate": "field-gate",
+      "colorway": "seasoned-oak"
+    }
+  },
+  {
+    "part": "post-and-rail-fence",
+    "x": 21,
+    "y": 0.116,
+    "z": 58,
+    "ry": 90,
+    "params": {
+      "colorway": "seasoned-oak",
+      "gate": "none"
+    }
+  },
+  {
+    "part": "round-hay-bale",
+    "x": -19.4,
+    "y": -0.784,
+    "z": 68.6,
+    "ry": 17.2,
+    "params": {
+      "colorway": "sun-cured",
+      "spilledStraw": "scattered"
+    }
+  },
+  {
+    "part": "round-hay-bale",
+    "x": -16.6,
+    "y": -0.784,
+    "z": 67.9,
+    "ry": 68.8,
+    "params": {
+      "colorway": "sun-cured",
+      "spilledStraw": "scattered"
+    }
+  },
+  {
+    "part": "round-hay-bale",
+    "x": -13.2,
+    "y": -0.784,
+    "z": 70.2,
+    "ry": 59.7,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "colorway": "sun-cured",
+      "spilledStraw": "scattered"
+    }
+  },
+  {
+    "part": "round-hay-bale",
+    "x": -9.6,
+    "y": -0.784,
+    "z": 68.3,
+    "ry": 40.1,
+    "params": {
+      "colorway": "sun-cured",
+      "spilledStraw": "scattered"
+    }
+  },
+  {
+    "part": "round-hay-bale",
+    "x": -7.4,
+    "y": -0.784,
+    "z": 71.4,
+    "ry": 82.6,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "colorway": "sun-cured",
+      "spilledStraw": "scattered"
+    }
+  },
+  {
+    "part": "post-and-rail-fence",
+    "x": -27,
+    "y": 0.116,
+    "z": 42,
+    "ry": 90,
+    "params": {
+      "colorway": "weathered-silver",
+      "gate": "none"
+    }
+  },
+  {
+    "part": "post-and-rail-fence",
+    "x": -27,
+    "y": 0.116,
+    "z": 46,
+    "ry": 90,
+    "params": {
+      "colorway": "weathered-silver",
+      "gate": "none"
+    }
+  },
+  {
+    "part": "post-and-rail-fence",
+    "x": -27,
+    "y": 0.116,
+    "z": 50,
+    "ry": 90,
+    "params": {
+      "gate": "field-gate",
+      "colorway": "weathered-silver"
+    }
+  },
+  {
+    "part": "post-and-rail-fence",
+    "x": -27,
+    "y": 0.116,
+    "z": 54,
+    "ry": 90,
+    "params": {
+      "colorway": "weathered-silver",
+      "gate": "none"
+    }
+  },
+  {
+    "part": "grazing-sheep",
+    "x": -33,
+    "y": 0.28,
+    "z": 43,
+    "ry": 45.8,
+    "params": {
+      "coat": "#E0D8C6"
+    }
+  },
+  {
+    "part": "grazing-sheep",
+    "x": -30.5,
+    "y": 0.303,
+    "z": 47.5,
+    "ry": -71.1,
+    "rx": 180,
+    "rz": 180,
+    "params": {
+      "coat": "#D8CDB4",
+      "face": "#3F332B"
+    }
+  },
+  {
+    "part": "grazing-sheep",
+    "x": -32.6,
+    "y": 0.624,
+    "z": 50.6,
+    "ry": 31,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "coat": "#EDE6D6",
+      "build": 0.8
+    }
+  },
+  {
+    "part": "grazing-sheep",
+    "x": -31,
+    "y": 0.35,
+    "z": 53,
+    "ry": 80.2,
+    "params": {
+      "coat": "#CFC4AE",
+      "face": "#2E2622"
+    }
+  },
+  {
+    "part": "grazing-sheep",
+    "x": 29.6,
+    "y": 0.116,
+    "z": -46.2,
+    "ry": -40.1,
+    "params": {
+      "coat": "#E4DAC4",
+      "build": 0.7
+    }
+  },
+  {
+    "part": "grazing-sheep",
+    "x": 18.7,
+    "y": 0.116,
+    "z": -50.4,
+    "ry": 53.9,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "coat": "#D3C8B0",
+      "face": "#4A3A30"
+    }
+  },
+  {
+    "part": "grazing-sheep",
+    "x": 20.4,
+    "y": 0.116,
+    "z": -57.5,
+    "ry": 22.9,
+    "params": {
+      "coat": "#EAE2D0",
+      "face": "#33291F",
+      "build": 0.9
+    }
+  },
+  {
+    "part": "lattice-power-pylon",
+    "x": 23,
+    "y": 0.122,
+    "z": -44,
+    "ry": 10,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "colorway": "galvanized",
+      "armLayout": "barrel",
+      "baseSpread": 0.7
+    }
+  },
+  {
+    "part": "lattice-power-pylon",
+    "x": 26.126,
+    "y": 0.122,
+    "z": -61.727,
+    "ry": 10,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "colorway": "galvanized",
+      "armLayout": "barrel",
+      "baseSpread": 0.7
+    }
+  },
+  {
+    "part": "overhead-line-span",
+    "x": 23,
+    "y": 0.122,
+    "z": -44,
+    "ry": 10,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "span": 18,
+      "sag": 1.2,
+      "wireGauge": 0.1
+    }
+  },
+  {
+    "part": "post-and-rail-fence",
+    "x": -16.3,
+    "y": -0.004,
+    "z": 22.2,
+    "ry": 90,
+    "params": {
+      "colorway": "weathered-silver",
+      "gate": "none"
+    }
+  },
+  {
+    "part": "post-and-rail-fence",
+    "x": -16.3,
+    "y": -0.004,
+    "z": 26.2,
+    "ry": 90,
+    "params": {
+      "colorway": "weathered-silver",
+      "gate": "none"
+    }
+  },
+  {
+    "part": "post-and-rail-fence",
+    "x": -16.3,
+    "y": -0.004,
+    "z": 30.2,
+    "ry": 90,
+    "params": {
+      "colorway": "weathered-silver",
+      "gate": "none"
+    }
+  },
+  {
+    "part": "post-and-rail-fence",
+    "x": -16.3,
+    "y": -0.004,
+    "z": 34.2,
+    "ry": 90,
+    "params": {
+      "gate": "field-gate",
+      "colorway": "weathered-silver"
+    }
+  },
+  {
+    "part": "hedgerow-run",
+    "x": -41.2,
+    "y": 0.116,
+    "z": 26.2,
+    "ry": 90,
+    "params": {
+      "piece": "run",
+      "colorway": "meadow"
+    }
+  },
+  {
+    "part": "hedgerow-run",
+    "x": -43.7,
+    "y": 0.116,
+    "z": 28.7,
+    "ry": 0,
+    "params": {
+      "piece": "run",
+      "colorway": "meadow"
+    }
+  },
+  {
+    "part": "hedgerow-run",
+    "x": -36,
+    "y": 0.137,
+    "z": 38.4,
+    "ry": 0,
+    "params": {
+      "piece": "run",
+      "colorway": "meadow",
+      "tree": "none"
+    }
+  },
+  {
+    "part": "hedgerow-run",
+    "x": -32,
+    "y": 0.116,
+    "z": 38.4,
+    "ry": 0,
+    "params": {
+      "tree": "small",
+      "piece": "run",
+      "colorway": "meadow"
+    }
+  },
+  {
+    "part": "hedgerow-run",
+    "x": -28,
+    "y": 0.116,
+    "z": 38.4,
+    "ry": 0,
+    "params": {
+      "piece": "run",
+      "colorway": "meadow",
+      "tree": "none"
+    }
+  },
+  {
+    "part": "orchard-fruit-tree",
+    "x": 22.8,
+    "y": -0.784,
+    "z": 68.2,
+    "ry": -12.9,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "fruit": "apple",
+      "season": "fruit"
+    }
+  },
+  {
+    "part": "orchard-fruit-tree",
+    "x": 27.9,
+    "y": -0.83,
+    "z": 66.7,
+    "ry": -37.8,
+    "params": {
+      "season": "leaf",
+      "fruit": "plum"
+    }
+  },
+  {
+    "part": "orchard-fruit-tree",
+    "x": 1.6,
+    "y": -0.784,
+    "z": 73,
+    "ry": 7.6,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "fruit": "apple",
+      "season": "fruit"
+    }
+  },
+  {
+    "part": "orchard-fruit-tree",
+    "x": -1.4,
+    "y": -0.784,
+    "z": 67.4,
+    "ry": -41,
+    "params": {
+      "season": "leaf",
+      "fruit": "pear"
+    }
+  },
+  {
+    "part": "grazing-cow",
+    "x": -24.5,
+    "y": 0.116,
+    "z": 27,
+    "ry": 42.5,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "coat": "#C68D5B",
+      "build": 0.7
+    }
+  },
+  {
+    "part": "grazing-cow",
+    "x": -25,
+    "y": 0.116,
+    "z": 34.5,
+    "ry": -34.4,
+    "params": {
+      "coat": "#3E3128",
+      "cream": "#EBDDC2",
+      "build": 0.55
+    }
+  },
+  {
+    "part": "grazing-cow",
+    "x": -35.5,
+    "y": 0.116,
+    "z": 34,
+    "ry": 63,
+    "params": {
+      "coat": "#EBDDC2",
+      "build": 0.8,
+      "withers": 1.2
+    }
+  },
+  {
+    "part": "grazing-cow",
+    "x": 25.8,
+    "y": -0.784,
+    "z": 68.4,
+    "ry": 79.7,
+    "rx": -180,
+    "rz": -180,
+    "params": {
+      "coat": "#8A5A3A",
+      "build": 0.65
+    }
+  },
+  {
+    "part": "grazing-cow",
+    "x": 1.2,
+    "y": -0.784,
+    "z": 69.8,
+    "ry": -63,
+    "params": {
+      "coat": "#2F2722",
+      "cream": "#E8DCC4",
+      "build": 0.75
+    }
+  },
+  {
+    "part": "office-worker",
+    "x": 9.5,
+    "y": 0.184,
+    "z": -14.2,
+    "ry": 0,
+    "anim": "Phone call",
+    "params": {
+      "blazer": 3096143,
+      "trousers": 2763824,
+      "tie": 10442046,
+      "hair": 2826264
+    }
+  },
+  {
+    "part": "office-worker",
+    "x": -1.2,
+    "y": 0.184,
+    "z": -2.2,
+    "ry": 90,
+    "params": {
+      "lanyard": "none",
+      "blazer": 9077624,
+      "trousers": 4867392,
+      "hair": 11902831,
+      "skin": 9263675
+    },
+    "anim": "Walk"
+  },
+  {
+    "part": "woman-with-shopping-bag",
+    "x": -3.4,
+    "y": 0.184,
+    "z": 33,
+    "ry": -90,
+    "anim": "Walk carrying",
+    "params": {
+      "coat": 7702862,
+      "trousers": 3553339,
+      "hair": 3811872
+    }
+  },
+  {
+    "part": "woman-with-shopping-bag",
+    "x": 4.9,
+    "y": 0.184,
+    "z": 33.6,
+    "ry": 90,
+    "anim": "Talking",
+    "params": {
+      "coat": 10442046,
+      "trousers": 5394252,
+      "hair": 13877408,
+      "skin": 13209450,
+      "height": 1.6
+    }
+  },
+  {
+    "part": "casual-man-walking",
+    "x": 6.4,
+    "y": 0.184,
+    "z": 33.6,
+    "ry": -90,
+    "anim": "Talking",
+    "params": {
+      "jacket": 4682395,
+      "jeans": 3553339,
+      "hair": 2038294,
+      "skin": 7029808
+    }
+  },
+  {
+    "part": "casual-man-walking",
+    "x": -5.14,
+    "y": 0.184,
+    "z": 38.35,
+    "ry": 90,
+    "anim": "Sitting",
+    "params": {
+      "jacket": 10442046,
+      "jeans": 5394252,
+      "hair": 3553339,
+      "skin": 13209450,
+      "build": 0.6
+    }
+  },
+  {
+    "part": "casual-man-walking",
+    "x": -38,
+    "y": 0.184,
+    "z": -2.2,
+    "ry": 90,
+    "anim": "Walk",
+    "params": {
+      "jacket": 13412983,
+      "jeans": 5925944,
+      "hair": 10123861,
+      "height": 1.86
+    }
+  },
+  {
+    "part": "casual-man-walking",
+    "x": 7.3,
+    "y": 0.184,
+    "z": -13.4,
+    "ry": 0,
+    "anim": "Arms folded",
+    "params": {
+      "jacket": 6513245,
+      "jeans": 4682395,
+      "hair": 7690560,
+      "build": 0.75
+    }
+  },
+  {
+    "part": "older-person-with-stick",
+    "x": -18,
+    "y": 0.184,
+    "z": 9,
+    "ry": 0,
+    "anim": "Walk",
+    "params": {
+      "cardigan": 9075290,
+      "trousers": 5394252,
+      "cap": 3553339
+    }
+  },
+  {
+    "part": "older-person-with-stick",
+    "x": -42.2,
+    "y": 0.116,
+    "z": 13.8,
+    "ry": -73.3,
+    "anim": "Watering",
+    "params": {
+      "cardigan": 5925944,
+      "trousers": 7690560,
+      "cap": 11432271,
+      "skin": 10251086
+    }
+  },
+  {
+    "part": "town-child",
+    "x": 4.6,
+    "y": 0.184,
+    "z": 42.4,
+    "ry": -45,
+    "rx": -180,
+    "rz": -180,
+    "anim": "Laughing",
+    "params": {
+      "hoodie": 14926169,
+      "leggings": 4682395,
+      "hair": 3811872
+    }
+  },
+  {
+    "part": "town-child",
+    "x": 19.7,
+    "y": 0.184,
+    "z": -14.8,
+    "ry": 0,
+    "anim": "Idle",
+    "params": {
+      "hoodie": 10442046,
+      "leggings": 3553339,
+      "hair": 11902831,
+      "height": 1.14
+    }
+  },
+  {
+    "part": "cyclist",
+    "x": 24.8,
+    "y": 0.184,
+    "z": -14.2,
+    "ry": 0,
+    "anim": "Drinking",
+    "params": {
+      "jersey": 13870403,
+      "shorts": 3553339,
+      "helmet": 15263716
+    }
+  },
+  {
+    "part": "farm-worker-with-spade",
+    "x": 10.6,
+    "y": 0.184,
+    "z": 59,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "anim": "Pick up",
+    "params": {
+      "shirt": 10442046,
+      "trousers": 5394252
+    }
+  },
+  {
+    "part": "farm-worker-with-spade",
+    "x": 43.8,
+    "y": 0.116,
+    "z": 47.6,
+    "ry": -73.3,
+    "anim": "Arms folded",
+    "params": {
+      "shirt": 4682395,
+      "vest": 7702862,
+      "trousers": 7690560,
+      "hair": 2826264
+    }
+  },
+  {
+    "part": "farm-worker-with-spade",
+    "x": 39.5,
+    "y": 0.116,
+    "z": 54.2,
+    "ry": 78.7,
+    "anim": "Walk",
+    "params": {
+      "shirt": 13870403,
+      "vest": 5394252,
+      "trousers": 3553339,
+      "hair": 10123861,
+      "skin": 9263675
+    }
+  },
+  {
+    "part": "woman-with-shopping-bag",
+    "x": 9.7,
+    "y": 0.184,
+    "z": 15.5,
+    "ry": 5.7,
+    "rx": -180,
+    "rz": -180,
+    "anim": "Walk carrying",
+    "params": {
+      "coat": 4682395,
+      "trousers": 7690560,
+      "hair": 2038294,
+      "skin": 7029808
+    }
+  },
+  {
+    "part": "older-person-with-stick",
+    "x": 9.9,
+    "y": 0.184,
+    "z": 28.6,
+    "ry": 0,
+    "rx": -180,
+    "rz": -180,
+    "anim": "Walk",
+    "params": {
+      "cardigan": 11432271,
+      "trousers": 3553339,
+      "cap": 5394252
+    }
+  },
+  {
+    "part": "town-child",
+    "x": -46.6,
+    "y": 0.184,
+    "z": -1.4,
+    "ry": 90,
+    "anim": "Laughing",
+    "params": {
+      "hoodie": 7702862,
+      "leggings": 5394252,
+      "hair": 7690560,
+      "height": 1.2
+    }
+  },
+  {
+    "part": "woman-with-shopping-bag",
+    "x": -45.2,
+    "y": 0.184,
+    "z": -1.4,
+    "ry": -90,
+    "anim": "Talking",
+    "params": {
+      "coat": 14926169,
+      "trousers": 4682395,
+      "hair": 7690560
+    }
+  }
+]
