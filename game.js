@@ -15,7 +15,8 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMapping = THREE.LinearToneMapping;
+renderer.toneMappingExposure = 1.0;
 document.body.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -152,7 +153,7 @@ for (const b of document.querySelectorAll('#touch button')) {
 /* Loading */
 const manager = new THREE.LoadingManager(), loader = new GLTFLoader(manager);
 let done = 0;
-const TOTAL = 66;
+const TOTAL = 65;
 function load(path) {
   return new Promise(res => {
     const end = g => { $('fill').style.width = Math.min(100, (++done / TOTAL * 100)) + '%'; res(g); };
@@ -174,6 +175,8 @@ let world;
 let player, gun, flash, gunKick = 0, camKick = 0, cool = 0, stepT = 0;
 const vel = new V(), npcs = [], vehicles = [], trains = [], particles = [], impacts = [];
 let driving = null;
+let vehAnim = null;
+let camTargetY = null;
 
 /* OBB & Sphere Collision Helpers */
 function pointHitsOBB(x, z, r, obb) {
@@ -488,7 +491,7 @@ function knockNPC(n, fromPos, force = 8) {
 }
 
 /* Vehicles, Boats, Trains, Airliner */
-function setupVehicle(gltf, spec) {
+function setupVehicle(gltf, spec, driverGltf = null) {
   const [color, x, z, rot, max, opts = {}] = spec;
   const kind = opts.kind || 'car';
   const root = new THREE.Group();
@@ -520,8 +523,21 @@ function setupVehicle(gltf, spec) {
     const pivot = new THREE.Group();
     pivot.position.set(s > 0 ? b.max.x : b.min.x, c.y, f > 0 ? b.max.z : b.min.z);
     model.add(pivot); pivot.updateMatrixWorld(true); pivot.attach(d);
-    return { pivot, angle: -f * s * 1.25 };
+    // Front score: higher means closer to the front of the vehicle (skip rear doors/trunks when choosing driverDoor)
+    const frontScore = c.z * f;
+    const name = (d.name || '').toLowerCase();
+    const isRearOrTrunk = /rear|back|boot|trunk|tailgate|hatch|ramp/.test(name);
+    const isDriverHint = /fl\b|front-?l|driver|left/.test(name);
+    return { pivot, side: s, frontScore, isRearOrTrunk, isDriverHint, name, angle: -f * s * 1.18 };
   });
+  // Pick the SINGLE driver door matching seatLat side (in model space, inner rotation flips x when f < 0)
+  const wantSide = f * Math.sign((opts.seatLat ?? (size.x < 1.3 ? 0 : 0.34)) || 1);
+  const sideDoors = doors.filter(d => !d.isRearOrTrunk && Math.abs(d.side) > 0);
+  const driverDoor =
+    sideDoors.find(d => d.side === wantSide && d.isDriverHint) ||
+    sideDoors.filter(d => d.side === wantSide).sort((a, b) => b.frontScore - a.frontScore)[0] ||
+    sideDoors.sort((a, b) => b.frontScore - a.frontScore)[0] ||
+    doors[0] || null;
 
   // Boats keep their authored waterline (y=0); land vehicles rest their lowest point at y=0
   if (kind !== 'boat') model.position.y = -box.min.y;
@@ -536,8 +552,8 @@ function setupVehicle(gltf, spec) {
 
   const isTwoWheel = opts.seatAnim === 'BikeRide' || opts.seatAnim === 'MotoRide';
   const v = {
-    root, inner, model, doors, marker, kind, isTwoWheel,
-    open: false, speed: 0, max,
+    root, inner, model, doors, driverDoor, marker, kind, isTwoWheel,
+    open: false, openDriver: false, doorCloseT: 0, speed: 0, max,
     w: Math.min(size.x / 2, kind === 'plane' ? 3.5 : size.x / 2),
     half: size.z / 2,
     stolen: false, skid: 0,
@@ -555,6 +571,14 @@ function setupVehicle(gltf, spec) {
     home: { x, z, rot },
     ai: opts.ai || null,
   };
+
+  if (v.ai && driverGltf) {
+    const driver = makeCharacter(driverGltf);
+    driver.root.position.set(v.seatLat, v.seatHeight, v.seatOffset);
+    setAnim(driver, v.seatAnim, true);
+    root.add(driver.root);
+    v.aiDriver = driver;
+  }
 
   /* Collect wheels, steering knuckles, cranks, bike-lean, and propellers */
   const wheelNodes = [];
@@ -641,42 +665,56 @@ function setupVehicle(gltf, spec) {
 
 function setupTrain(gltf, startS, cruiseSpeed, maxSpeed, label) {
   const root = new THREE.Group();
-  const model = gltf ? gltf.scene.clone(true) : new THREE.Mesh(new THREE.BoxGeometry(2.8, 3.4, 16), new THREE.MeshStandardMaterial({ color: 0x337755 }));
-  prep(model);
-  model.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(model), size = box.getSize(new V());
-  // Measure wheel bottom so wheels sit directly on rail top
-  let wheelMinY = Infinity;
-  model.traverse(o => {
-    if (/wheel|bogie/i.test(o.name || '') && o.isMesh) {
-      const b = new THREE.Box3().setFromObject(o);
-      wheelMinY = Math.min(wheelMinY, b.min.y);
-    }
-  });
-  if (!Number.isFinite(wheelMinY)) wheelMinY = box.min.y;
-  model.position.y = -wheelMinY;
-  root.add(model);
+  const cars = [];
+  function addCar(carRoot) {
+    const model = gltf ? gltf.scene.clone(true) : new THREE.Mesh(new THREE.BoxGeometry(2.8, 3.4, 16), new THREE.MeshStandardMaterial({ color: 0x337755 }));
+    prep(model);
+    model.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(model), size = box.getSize(new V());
+    let wheelMinY = Infinity;
+    model.traverse(o => {
+      if (/wheel|bogie/i.test(o.name || '') && o.isMesh) {
+        const b = new THREE.Box3().setFromObject(o);
+        wheelMinY = Math.min(wheelMinY, b.min.y);
+      }
+    });
+    if (!Number.isFinite(wheelMinY)) wheelMinY = box.min.y;
+    model.position.y = -wheelMinY;
+    carRoot.add(model);
+
+    const wheels = [];
+    model.updateMatrixWorld(true);
+    model.traverse(o => {
+      if (/wheel/i.test(o.name || '') && !/mesh/i.test(o.name || '')) {
+        const wb = new THREE.Box3().setFromObject(o);
+        wheels.push({ node: o, radius: Math.max(0.25, (wb.max.y - wb.min.y) / 2) });
+      }
+    });
+    cars.push({ root: carRoot, wheels, offset: 0 });
+    return size;
+  }
+  const size = addCar(root);
+  const spacing = size.z + 1.5;
+  for (const offset of [-spacing, -2 * spacing]) {
+    const coach = new THREE.Group();
+    addCar(coach);
+    cars[cars.length - 1].offset = offset;
+    coach.rotation.order = 'YXZ';
+    scene.add(coach);
+  }
 
   const marker = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 6), new THREE.MeshBasicMaterial({ color: 0x55ff77 }));
   marker.position.y = size.y + 1.2;
   root.add(marker);
-
-  const wheels = [];
-  model.traverse(o => {
-    if (/wheel/i.test(o.name || '') && !/mesh/i.test(o.name || '')) {
-      const wb = new THREE.Box3().setFromObject(o);
-      wheels.push({ node: o, radius: Math.max(0.25, (wb.max.y - wb.min.y) / 2) });
-    }
-  });
 
   root.rotation.order = 'YXZ';
   scene.add(root);
   const tr = {
     root, marker, kind: 'train', label,
     s: startS, speed: cruiseSpeed, cruise: cruiseSpeed, max: maxSpeed,
-    w: size.x / 2, half: size.z / 2,
+    w: size.x / 2, half: 2 * spacing + size.z / 2,
     mass: 15, seatOffset: size.z * 0.32, seatHeight: 1.2,
-    wheels, hornCool: 0,
+    cars, hornCool: 0,
     doors: [], open: false, waitT: 0,
   };
   trains.push(tr);
@@ -693,49 +731,156 @@ function nearest() {
   return [best, d];
 }
 
+function getDoorStandPos(v, side = 1) {
+  const a = v.root.rotation.y, p = v.root.position;
+  const dist = v.w + 0.95;
+  const off = v.seatOffset || 0;
+  const ex = p.x + Math.cos(a) * dist * side + Math.sin(a) * off;
+  const ez = p.z - Math.sin(a) * dist * side + Math.cos(a) * off;
+  const gy = world.getGroundHeight(ex, ez);
+  return new V(ex, v.kind === 'boat' ? Math.max(gy, WATER_Y - 1.1) : gy, ez);
+}
+
+function getSeatWorldPos(v) {
+  const a = v.root.rotation.y, sf = Math.sin(a), cf = Math.cos(a);
+  const lat = v.seatLat || 0;
+  return new V(
+    v.root.position.x + sf * v.seatOffset + cf * lat,
+    v.root.position.y + v.seatHeight,
+    v.root.position.z + cf * v.seatOffset - sf * lat
+  );
+}
+
+function findSafeExitPos(v) {
+  const a = v.root.rotation.y, p = v.root.position;
+  for (const [s, f] of [[1, 0], [-1, 0], [0, -1], [0, 1]]) {
+    const dist = s ? v.w + 1.05 : v.half + 1.2;
+    const ex = p.x + Math.cos(a) * dist * s + Math.sin(a) * dist * f;
+    const ez = p.z - Math.sin(a) * dist * s + Math.cos(a) * dist * f;
+    if (v.kind !== 'boat' && checkStaticCollision(ex, ez, 0.45, p.y, p.y + 1.7)) continue;
+    const gy = world.getGroundHeight(ex, ez);
+    return new V(ex, v.kind === 'boat' ? Math.max(gy, WATER_Y - 1.1) : gy, ez);
+  }
+  return new V(p.x, p.y + 1.8, p.z);
+}
+
 function toggleVehicle() {
+  if (vehAnim) return; // ignore double-press mid get-in / get-out animation
   if (driving) {
-    const v = driving, a = v.root.rotation.y, p = v.root.position;
+    const v = driving;
     if (v.kind !== 'boat' && v.kind !== 'plane' && Math.abs(v.speed) > 9) return;
-    if (v.kind === 'plane' && p.y > world.getGroundHeight(p.x, p.z) + 2) return; // don't bail out mid-flight unless low
-    for (const [s, f] of [[1, 0], [-1, 0], [0, -1], [0, 1]]) {
-      const dist = s ? v.w + 1.1 : v.half + 1.2;
-      const ex = p.x + Math.cos(a) * dist * s + Math.sin(a) * dist * f;
-      const ez = p.z - Math.sin(a) * dist * s + Math.cos(a) * dist * f;
-      if (v.kind !== 'boat' && checkStaticCollision(ex, ez, 0.45, p.y, p.y + 1.7)) continue;
-      const gy = world.getGroundHeight(ex, ez);
-      player.root.position.set(ex, v.kind === 'boat' ? Math.max(gy, WATER_Y - 1.1) : gy, ez);
-      driving = null;
-      if (v.kind !== 'train') v.speed *= 0.25;
-      yaw = a;
-      player.root.rotation.set(0, a, 0);
-      player.root.visible = gun.visible = true;
-      setAnim(player, 'Idle');
+    if (v.kind === 'plane' && v.root.position.y > world.getGroundHeight(v.root.position.x, v.root.position.z) + 2) return;
+    const exitTo = findSafeExitPos(v);
+    const hasDoors = !!v.driverDoor;
+    if (hasDoors) {
+      v.openDriver = true;
       play('car_door');
-      updateEngineAudio(null);
-      return;
     }
-    // Fallback exit straight up on deck/roof
-    player.root.position.set(p.x, p.y + 1.8, p.z);
-    player.root.rotation.set(0, a, 0);
-    driving = null;
-    player.root.visible = gun.visible = true;
-    updateEngineAudio(null);
+    if (v.kind !== 'train') v.speed *= 0.2;
+    player.root.visible = true;
+    gun.visible = false;
+    setAnim(player, 'Idle');
+    vehAnim = {
+      mode: 'exit',
+      v,
+      t: 0,
+      dur: hasDoors ? 0.55 : 0.35,
+      fromPos: getSeatWorldPos(v),
+      toPos: exitTo,
+      doorCloseDelay: hasDoors ? 0.35 : 0,
+    };
   } else {
     const [v, d] = nearest();
     if (!v || d > 7.5) return;
-    driving = v;
     v.ai = null; // hijacked!
     vel.set(0, 0, 0);
-    yaw = v.root.rotation.y;
-    pitch = 0;
+    const hasDoors = !!v.driverDoor;
+    if (hasDoors) {
+      v.openDriver = true;
+      play('car_door');
+    }
+    const side = Math.sign(v.seatLat || 1) || 1;
+    const standPos = getDoorStandPos(v, side);
     player.root.visible = v.kind !== 'train' && v.kind !== 'plane' && v.half < 8;
     gun.visible = false;
-    seatPlayerIn(v, true);
-    play('car_door');
+    setAnim(player, 'Walk');
+    vehAnim = {
+      mode: 'enter',
+      phase: hasDoors ? 'to-door' : 'to-seat',
+      v,
+      t: 0,
+      dur: hasDoors ? 0.32 : 0.38,
+      fromPos: player.root.position.clone(),
+      doorPos: standPos,
+      toPos: getSeatWorldPos(v),
+    };
     if (!v.stolen && v.kind === 'car') {
       v.stolen = true;
       speak('driver_stolen');
+    }
+  }
+}
+
+function updateVehicleAnim(dt) {
+  if (!vehAnim) return;
+  const a = vehAnim, v = a.v;
+  a.t += dt;
+  if (a.mode === 'enter') {
+    if (a.phase === 'to-door') {
+      const k = Math.min(1, a.t / a.dur);
+      const ease = k * k * (3 - 2 * k);
+      player.root.position.lerpVectors(a.fromPos, a.doorPos, ease);
+      const dx = v.root.position.x - player.root.position.x;
+      const dz = v.root.position.z - player.root.position.z;
+      if (dx * dx + dz * dz > 0.01) player.root.rotation.y = turnTo(player.root.rotation.y, Math.atan2(dx, dz), dt * 12);
+      player.mixer?.update(dt);
+      if (k >= 1) {
+        a.phase = 'to-seat';
+        a.t = 0;
+        a.dur = 0.42;
+        a.fromPos = player.root.position.clone();
+        setAnim(player, (v.seatAnim && player.acts[v.seatAnim]) ? v.seatAnim : 'Sit');
+      }
+    } else {
+      const k = Math.min(1, a.t / a.dur);
+      const ease = k * k * (3 - 2 * k);
+      const seatNow = getSeatWorldPos(v);
+      player.root.position.lerpVectors(a.fromPos, seatNow, ease);
+      if (v.isTwoWheel) player.root.position.y += Math.sin(k * Math.PI) * 0.42;
+      player.root.rotation.y = turnTo(player.root.rotation.y, v.root.rotation.y, dt * 10);
+      player.mixer?.update(dt);
+      if (k >= 1) {
+        driving = v;
+        yaw = v.root.rotation.y;
+        pitch = 0;
+        player.root.visible = v.kind !== 'train' && v.kind !== 'plane' && v.half < 8;
+        if (v.driverDoor) {
+          v.openDriver = false;
+          v.doorCloseT = 0;
+          play('car_door', 0.45);
+        }
+        seatPlayerIn(v, true);
+        vehAnim = null;
+      }
+    }
+  } else {
+    // Exiting: step smoothly out through the open door to the ground
+    const k = Math.min(1, a.t / a.dur);
+    const ease = k * k * (3 - 2 * k);
+    player.root.position.lerpVectors(a.fromPos, a.toPos, ease);
+    if (v.isTwoWheel) player.root.position.y += Math.sin(k * Math.PI) * 0.38;
+    player.root.rotation.set(0, v.root.rotation.y, 0);
+    player.mixer?.update(dt);
+    if (k >= 1) {
+      driving = null;
+      yaw = v.root.rotation.y;
+      player.root.visible = gun.visible = true;
+      setAnim(player, 'Idle');
+      updateEngineAudio(null);
+      if (v.driverDoor) {
+        v.doorCloseT = a.doorCloseDelay || 0.35;
+      }
+      vehAnim = null;
     }
   }
 }
@@ -1070,28 +1215,56 @@ function resolveVehicleImpact(A, B, speedA) {
   }
 }
 
-/* AI Road Waypoints connecting Map 1 City <-> River Arch Bridge <-> Map 2 Americana */
+/* AI Road Waypoints — clean closed loops on actual paved roads (zero dead ends or building clips) */
 const AI_ROUTE = [
-  [-12, -52], [-12, -8], [36, -8], [36, 32], [-12, 32], [-12, -8],
-  [-62, -8], [-138, -8], [-168, -8], [-168, 22], [-184, 22], [-168, -8], [-62, -8], [-12, -8],
+  [-12, -52], [-12, -8], [36, -8], [36, 40], [92, 40],
+  [92, -88], [36, -88], [-12, -88], [-60, -88],
+  [-60, -8], [-138, -8], [-168, -8], [-168, 20], [-168, -8],
+  [-138, -8], [-60, -8], [-60, 112], [-12, 112], [-12, -8],
 ];
+
+function aiLaneTarget(idx) {
+  const cur = AI_ROUTE[idx];
+  const prev = AI_ROUTE[(idx - 1 + AI_ROUTE.length) % AI_ROUTE.length];
+  const next = AI_ROUTE[(idx + 1) % AI_ROUTE.length];
+  let dx = next[0] - cur[0], dz = next[1] - cur[1];
+  const dl = Math.hypot(dx, dz) || 1;
+  dx /= dl; dz /= dl;
+  // Right-hand lane offset perpendicular to travel direction (+1.85m right side of center line)
+  const rx = -dz, rz = dx;
+  const px = cur[0] - prev[0], pz = cur[1] - prev[1];
+  const pl = Math.hypot(px, pz) || 1;
+  const turnDot = (px / pl) * dx + (pz / pl) * dz;
+  const lane = 1.85;
+  return { x: cur[0] + rx * lane, z: cur[1] + rz * lane, sharp: turnDot < 0.7 };
+}
 
 /* Update Vehicles, Boats, Airliner */
 function updateVehicles(dt, now) {
   for (const v of vehicles) {
     // Respawn destroyed vehicles after timer
     if (v.dead > 0) {
+      if (v.aiDriver) v.aiDriver.root.visible = false;
       if ((v.dead -= dt) <= 0) {
         v.dead = 0; v.exploded = false; v.hp = 100; v.speed = 0;
         v.kvx = v.kvz = v.angVel = 0;
         v.root.position.set(v.home.x, v.kind === 'boat' ? WATER_Y : world.getGroundHeight(v.home.x, v.home.z), v.home.z);
         v.root.rotation.set(0, v.home.rot, 0);
+        if (v.aiDriver) v.aiDriver.root.visible = v !== driving;
       }
       continue;
     }
 
-    for (const d of v.doors) d.pivot.rotation.y = THREE.MathUtils.lerp(d.pivot.rotation.y, v.open ? d.angle : 0, Math.min(1, dt * 6));
+    if (v.doorCloseT > 0 && (v.doorCloseT -= dt) <= 0) {
+      v.openDriver = false;
+      play('car_door', 0.4);
+    }
+    for (const d of v.doors) {
+      const shouldOpen = v.open || (v.openDriver && d === v.driverDoor);
+      d.pivot.rotation.y = THREE.MathUtils.lerp(d.pivot.rotation.y, shouldOpen ? d.angle : 0, Math.min(1, dt * 7));
+    }
     v.marker.visible = v !== driving && !v.ai;
+    if (v.aiDriver) v.aiDriver.root.visible = v !== driving;
 
     // Damage smoke when HP < 45
     if (v.hp < 45 && Math.random() < dt * 7) {
@@ -1140,23 +1313,59 @@ function updateVehicles(dt, now) {
       }
     }
 
-    // Ambient AI traffic cars
+    // Ambient AI traffic cars (right-hand lane, safe following distance, pedestrian yield, corner slowdown)
     if (v.ai && v !== driving) {
-      const target = AI_ROUTE[v.ai.idx];
-      const dx = target[0] - v.root.position.x, dz = target[1] - v.root.position.z;
+      if (v.aiDriver?.mixer) v.aiDriver.mixer.update(dt);
+      const tgt = aiLaneTarget(v.ai.idx);
+      const dx = tgt.x - v.root.position.x, dz = tgt.z - v.root.position.z;
       const dist = Math.hypot(dx, dz);
-      if (dist < 4.5) v.ai.idx = (v.ai.idx + 1) % AI_ROUTE.length;
+      if (dist < 4.2) v.ai.idx = (v.ai.idx + 1) % AI_ROUTE.length;
       const wantYaw = Math.atan2(dx, dz);
-      v.root.rotation.y = turnTo(v.root.rotation.y, wantYaw, dt * 3.5);
-      const nx = v.root.position.x + Math.sin(v.root.rotation.y) * v.ai.speed * dt;
-      const nz = v.root.position.z + Math.cos(v.root.rotation.y) * v.ai.speed * dt;
+      const yawErr = Math.abs(Math.atan2(Math.sin(wantYaw - v.root.rotation.y), Math.cos(wantYaw - v.root.rotation.y)));
+      v.root.rotation.y = turnTo(v.root.rotation.y, wantYaw, dt * 3.8);
+      const fx = Math.sin(v.root.rotation.y), fz = Math.cos(v.root.rotation.y);
+
+      // Slow down for corners or sharp upcoming turns
+      let targetSpeed = v.ai.speed * (tgt.sharp && dist < 10 ? 0.55 : yawErr > 0.35 ? 0.5 : 1.0);
+
+      // Traffic rule lookahead: yield to player, pedestrians, and vehicles in front in the same lane
+      const lookMax = v.half + 9.5;
+      const checkAhead = (ox, oz, minClear) => {
+        const ax = ox - v.root.position.x, az = oz - v.root.position.z;
+        const along = ax * fx + az * fz;
+        const across = Math.abs(-ax * fz + az * fx);
+        return along > 0.4 && along < lookMax && across < minClear ? along : Infinity;
+      };
+      let closest = checkAhead(player.root.position.x, player.root.position.z, v.w + 1.4);
+      for (const n of npcs) {
+        if (n.dead) continue;
+        closest = Math.min(closest, checkAhead(n.root.position.x, n.root.position.z, v.w + 1.1));
+      }
+      for (const ov of vehicles) {
+        if (ov === v || ov.dead > 0 || ov.kind === 'boat' || ov.kind === 'plane') continue;
+        closest = Math.min(closest, checkAhead(ov.root.position.x, ov.root.position.z, v.w + ov.w + 0.6));
+      }
+      for (const tr of trains) {
+        closest = Math.min(closest, checkAhead(tr.root.position.x, tr.root.position.z, tr.w + 3.0));
+      }
+      if (closest < v.half + 4.8) targetSpeed = 0;
+      else if (closest < lookMax) targetSpeed *= Math.max(0.15, (closest - (v.half + 4.8)) / 4.7);
+
+      const nx = v.root.position.x + fx * v.speed * dt;
+      const nz = v.root.position.z + fz * v.speed * dt;
       const hit = blockedVehicle(v, nx, nz, v.root.rotation.y);
-      if (!hit && player.root.position.distanceTo(new V(nx, v.root.position.y, nz)) > v.half + 1.2) {
-        v.speed = THREE.MathUtils.lerp(v.speed, v.ai.speed, Math.min(1, dt * 3));
-        v.root.position.set(nx, world.getGroundHeight(nx, nz), nz);
-        collideVehicleWithProps(v, Math.sin(v.root.rotation.y) * v.speed, Math.cos(v.root.rotation.y) * v.speed);
+      if (!hit) {
+        v.speed = THREE.MathUtils.lerp(v.speed, targetSpeed, Math.min(1, dt * (targetSpeed < v.speed ? 6.0 : 2.8)));
+        const nextX = v.root.position.x + fx * v.speed * dt;
+        const nextZ = v.root.position.z + fz * v.speed * dt;
+        const gy = world.getGroundHeight(nextX, nextZ);
+        const fAhead = world.getGroundHeight(nextX + fx * 1.4, nextZ + fz * 1.4);
+        const fBehind = world.getGroundHeight(nextX - fx * 1.4, nextZ - fz * 1.4);
+        v.root.position.set(nextX, THREE.MathUtils.lerp(v.root.position.y, gy, Math.min(1, dt * 16)), nextZ);
+        v.root.rotation.x = THREE.MathUtils.lerp(v.root.rotation.x, -Math.atan2(fAhead - fBehind, 2.8), Math.min(1, dt * 10));
+        collideVehicleWithProps(v, fx * v.speed, fz * v.speed);
       } else {
-        v.speed = THREE.MathUtils.lerp(v.speed, 0, Math.min(1, dt * 6));
+        v.speed = THREE.MathUtils.lerp(v.speed, 0, Math.min(1, dt * 8));
       }
     }
 
@@ -1272,7 +1481,9 @@ function updateVehicles(dt, now) {
       const fAhead = world.getGroundHeight(nx + Math.sin(a) * 1.4, nz + Math.cos(a) * 1.4);
       const fBehind = world.getGroundHeight(nx - Math.sin(a) * 1.4, nz - Math.cos(a) * 1.4);
       const slopePitch = Math.atan2(fAhead - fBehind, 2.8);
-      r.position.set(nx, gy, nz);
+      r.position.x = nx;
+      r.position.z = nz;
+      r.position.y = THREE.MathUtils.lerp(r.position.y, gy, Math.min(1, dt * 18));
       r.rotation.x = THREE.MathUtils.lerp(r.rotation.x, -slopePitch, Math.min(1, dt * 10));
       r.rotation.z = v.isTwoWheel ? 0 : THREE.MathUtils.lerp(r.rotation.z, -steer * 0.06 * Math.min(1, Math.abs(v.speed) / 15), Math.min(1, dt * 8));
     }
@@ -1321,13 +1532,18 @@ function updateTrains(dt) {
       }
     }
 
-    for (const wh of tr.wheels) wh.node.rotation.x += (tr.speed * dt) / wh.radius;
+    for (const car of tr.cars) {
+      for (const wh of car.wheels) wh.node.rotation.x += (tr.speed * dt) / wh.radius;
+    }
 
     tr.s = (tr.s + tr.speed * dt + sp.totalLength) % sp.totalLength;
+    for (const car of tr.cars) {
+      const pose = sp.sample(tr.s + car.offset);
+      car.root.position.set(pose.x, pose.y, pose.z);
+      car.root.rotation.y = pose.yaw;
+      car.root.rotation.x = -pose.pitch;
+    }
     const pose = sp.sample(tr.s);
-    tr.root.position.set(pose.x, pose.y, pose.z);
-    tr.root.rotation.y = pose.yaw;
-    tr.root.rotation.x = -pose.pitch;
 
     if (driving === tr) seatPlayerIn(tr);
 
@@ -1391,8 +1607,10 @@ function updateNPCs(dt) {
     else {
       const dx = n.target.x - p.x, dz = n.target.z - p.z, d = Math.hypot(dx, dz);
       const sx = (dx / d) * 1.4 * dt, sz = (dz / d) * 1.4 * dt;
-      const nextY = world.getGroundHeight(p.x + sx * 12, p.z + sz * 12);
-      if (d < 0.6 || nextY < WATER_Y + 0.1 || checkCollision(p.x + sx * 18, p.z + sz * 18, 0.45, null, p.y)) {
+      const nx = p.x + sx * 12, nz = p.z + sz * 12;
+      const nextY = world.getGroundHeight(nx, nz);
+      const nearTrack = Math.abs(nz - (-104)) < 4.5 || Math.abs(nz - 96) < 4.5 || Math.abs(nx - 80) < 4.5 || Math.abs(nx - (-248)) < 4.5;
+      if (d < 0.6 || nearTrack || nextY < WATER_Y + 0.1 || checkCollision(p.x + sx * 18, p.z + sz * 18, 0.45, null, p.y)) {
         n.target = null; n.wait = 1 + Math.random() * 2;
       } else {
         p.x += sx; p.z += sz; p.y = world.getGroundHeight(p.x, p.z);
@@ -1409,7 +1627,11 @@ const camRay = new THREE.Ray(), camPos = new V(), head = new V(), tmp = new V();
 function updateCamera(dt) {
   const v = driving, p = (v ? v.root : player.root).position;
   if (v && !freeCam && Math.abs(v.speed) > 1) yaw = turnTo(yaw, v.root.rotation.y, dt * 1.6);
-  head.set(p.x, p.y + (v ? (v.kind === 'boat' || v.kind === 'plane' ? 4.2 : 2.1) : 1.6), p.z);
+  const rawHeadY = p.y + (v ? (v.kind === 'boat' || v.kind === 'plane' ? 4.2 : 2.1) : 1.6);
+  if (camTargetY === null) camTargetY = rawHeadY;
+  // Smooth vertical camera tracking so driving across bridges and ramps never shakes!
+  camTargetY = THREE.MathUtils.lerp(camTargetY, rawHeadY, Math.min(1, dt * 10));
+  head.set(p.x, camTargetY, p.z);
   if (!v && !freeCam) { head.x -= Math.cos(yaw) * 0.55; head.z += Math.sin(yaw) * 0.55; }
   const dist = v ? Math.min(26, v.half * 1.9 + 5.5) : freeCam ? 5 : 6.5;
   const el = pitch + camKick + (v ? 0.22 : 0.1);
@@ -1417,7 +1639,8 @@ function updateCamera(dt) {
   camRay.set(head, camPos);
   let d = dist;
   for (const b of world.staticColliders) {
-    if (b.isPier) continue;
+    // Skip piers and thin bridge side railings so camera never snaps on bridges
+    if (b.isPier || b.isRailing) continue;
     const box = new THREE.Box3(new V(b.cx - b.hx, b.minY, b.cz - b.hz), new V(b.cx + b.hx, b.maxY, b.cz + b.hz));
     const h = camRay.intersectBox(box, tmp);
     if (h) d = Math.min(d, Math.max(0.8, head.distanceTo(h) - 0.35));
@@ -1425,7 +1648,7 @@ function updateCamera(dt) {
   camPos.multiplyScalar(d).add(head);
   const floorY = v && (v.kind === 'boat' || v.kind === 'plane') ? WATER_Y + 0.4 : Math.max(WATER_Y + 0.3, world.getGroundHeight(camPos.x, camPos.z) + 0.35);
   camPos.y = Math.max(camPos.y, floorY);
-  camera.position.lerp(camPos, Math.min(1, dt * (d < dist ? 28 : 14)));
+  camera.position.lerp(camPos, Math.min(1, dt * (d < dist ? 20 : 12)));
   camera.rotation.set(-(pitch + camKick), yaw + Math.PI, 0, 'YXZ');
   sun.position.set(p.x + 35, 55, p.z + 25);
   sun.target.position.copy(p);
@@ -1460,8 +1683,13 @@ function drawMinimap(p) {
   mmCtx.moveTo(mx(92), mz(-88)); mmCtx.lineTo(mx(92), mz(48));    // Airport Perimeter Rd
   mmCtx.moveTo(mx(92), mz(48)); mmCtx.lineTo(mx(116), mz(48));    // Airport Apron Connector
   mmCtx.moveTo(mx(-12), mz(-120)); mmCtx.lineTo(mx(-12), mz(112)); // N-S City
+  mmCtx.moveTo(mx(36), mz(40)); mmCtx.lineTo(mx(92), mz(40)); // South farm bypass to Airport
   mmCtx.moveTo(mx(-12), mz(112)); mmCtx.lineTo(mx(-60), mz(112)); // Outer Ferry Pier Road
-  mmCtx.moveTo(mx(-168), mz(-44)); mmCtx.lineTo(mx(-168), mz(28)); // Americana Hwy
+  mmCtx.moveTo(mx(-60), mz(-88)); mmCtx.lineTo(mx(-60), mz(112)); // Closed Waterfront Quay Loop!
+  mmCtx.moveTo(mx(-168), mz(-88)); mmCtx.lineTo(mx(-168), mz(80)); // Americana Hwy full N-S
+  mmCtx.moveTo(mx(-232), mz(-88)); mmCtx.lineTo(mx(-168), mz(-88)); // Desert North Loop
+  mmCtx.moveTo(mx(-232), mz(80)); mmCtx.lineTo(mx(-168), mz(80));   // Desert South Loop
+  mmCtx.moveTo(mx(-232), mz(-88)); mmCtx.lineTo(mx(-232), mz(80));  // Desert West Perimeter
   mmCtx.stroke();
 
   // Road Arch Bridge highlight
@@ -1509,7 +1737,8 @@ function loop() {
   camKick = Math.max(0, camKick - dt * 0.25);
 
   for (const a of world.animatedProps) a.update(now, dt);
-  if (!driving) updatePlayer(dt);
+  if (vehAnim) updateVehicleAnim(dt);
+  else if (!driving) updatePlayer(dt);
   updateVehicles(dt, now);
   updateTrains(dt);
   updateDynProps(dt);
@@ -1546,7 +1775,8 @@ function loop() {
       : d <= 7.5 ? `On Foot (F: ${nearVeh.kind === 'boat' ? 'Board Boat' : nearVeh.kind === 'train' ? 'Board Train' : nearVeh.kind === 'plane' ? 'Board Plane' : 'Enter'})`
       : 'On Foot';
     $('mode').textContent = modeText;
-    $('zone').textContent = getZoneName(p.x, p.z);
+    const insideRoom = world.interiors?.find(rm => p.x >= rm.minX && p.x <= rm.maxX && p.z >= rm.minZ && p.z <= rm.maxZ);
+    $('zone').textContent = insideRoom ? insideRoom.name : getZoneName(p.x, p.z);
     $('speed').style.display = driving ? 'block' : 'none';
     if (driving) $('speed').textContent = Math.round(Math.abs(driving.speed) * 3.6) + ' km/h';
     $('dbg').textContent = `FPS ${fps.toFixed(0)}  draws ${renderer.info.render.calls}\nEntities ${1 + npcs.length + vehicles.length + trains.length}  Props ${world.dynProps.length}\nNearest ${d.toFixed(1)} m\nPos ${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}`;
@@ -1556,26 +1786,28 @@ function loop() {
 
 /* Boot */
 const CARS = [
-  // Map 1 City & Extensions
-  ['police-patrol-car-1ad7b3-default/police-patrol-car-1ad7b3.glb', 0x2244aa, 2, -6, Math.PI / 2, 32],
-  ['saloon-car-06e7d9-default/saloon-car-06e7d9.glb', 0xaa2222, -12, -6, Math.PI / 2, 28, { ai: { idx: 2, speed: 12 } }],
-  ['small-hatchback-car-7e8ab3-default/small-hatchback-car-7e8ab3.glb', 0x22aa66, -24, -9, Math.PI / 2, 24],
-  ['trabant-601-style-east-04721c-default/trabant-601-style-east-04721c.glb', 0xd8c98a, -12, 8, 0, 18],
-  ['paris-city-bus-c59063-default/paris-city-bus-c59063.glb', 0x2a8f6a, 36, 14, 0, 18, { mass: 4.5, seatLat: 0.55, seatOffset: 4.8, seatHeight: 0.72 }],
-  ['berlin-ivory-taxi-8b5577-default/berlin-ivory-taxi-8b5577.glb', 0xe8d9a0, -56, -10, -Math.PI / 2, 29, { ai: { idx: 7, speed: 14 } }],
-  ['cairo-white-microbus-d1fd4f-default/cairo-white-microbus-d1fd4f.glb', 0xeeeeee, -12, 22, 0, 22, { seatLat: 0.36, seatOffset: 0.7, seatHeight: 0.20 }],
-  ['box-delivery-truck-4b4d0a-default/box-delivery-truck-4b4d0a.glb', 0xcccccc, 36, -2, 0, 20, { mass: 3.5, seatLat: 0.45, seatOffset: 2.0, seatHeight: 0.62 }],
-  ['touring-motorcycle-3b1ad3-default/touring-motorcycle-3b1ad3.glb', 0x333333, -4, -6, Math.PI / 2, 34, { mass: 0.4, seatLat: 0, seatOffset: -0.36, seatHeight: 0.30, seatAnim: 'MotoRide' }],
-  ['shared-dockless-bicycle-57e1d1-default/shared-dockless-bicycle-57e1d1.glb', 0x33aa55, -3, -2.5, Math.PI / 2, 10, { mass: 0.25, seatLat: 0, seatOffset: -0.33, seatHeight: 0.14, seatAnim: 'BikeRide' }],
-  ['berlin-ivory-taxi-8b5577-default/berlin-ivory-taxi-8b5577.glb', 0xe8d9a0, -10, -84, 0, 28],
-  ['saloon-car-06e7d9-default/saloon-car-06e7d9.glb', 0x3355aa, 8, -90, Math.PI / 2, 28, { ai: { idx: 0, speed: 11 } }],
+  // Map 1 City — Parked Vehicles in designated PARKING AREAS (never blocking active roads!)
+  ['police-patrol-car-1ad7b3-default/police-patrol-car-1ad7b3.glb', 0x2244aa, 12, 36, Math.PI, 32],
+  ['small-hatchback-car-7e8ab3-default/small-hatchback-car-7e8ab3.glb', 0x22aa66, 17, 36, Math.PI, 24],
+  ['trabant-601-style-east-04721c-default/trabant-601-style-east-04721c.glb', 0xd8c98a, 22, 36, Math.PI, 18],
+  ['cairo-white-microbus-d1fd4f-default/cairo-white-microbus-d1fd4f.glb', 0xeeeeee, 27, 36, Math.PI, 22, { seatLat: 0.36, seatOffset: 0.7, seatHeight: 0.20 }],
+  ['berlin-ivory-taxi-8b5577-default/berlin-ivory-taxi-8b5577.glb', 0xe8d9a0, 14, -60, 0, 28],
+  ['box-delivery-truck-4b4d0a-default/box-delivery-truck-4b4d0a.glb', 0xcccccc, 48, -22, 0, 20, { mass: 3.5, seatLat: 0.45, seatOffset: 2.0, seatHeight: 0.62 }],
+  ['paris-city-bus-c59063-default/paris-city-bus-c59063.glb', 0x2a8f6a, 4, -14.5, Math.PI / 2, 18, { mass: 4.5, seatLat: 0.55, seatOffset: 4.8, seatHeight: 0.72 }],
 
-  // Map 2 Americana Desert Vehicles (relative to AMER_OFFSET = (-184, -0.17, -12))
-  ['kit-roadside-americana-50d40c/patrol-cruiser.glb', 0x222222, -158, -21, 0, 34, { ai: { idx: 10, speed: 13 } }],
-  ['kit-roadside-americana-50d40c/pickup-truck.glb', 0x3ca0a0, -183, 18, -Math.PI / 2, 26, { seatLat: 0.35, seatOffset: 0.30, seatHeight: 0.22 }],
-  ['kit-roadside-americana-50d40c/tow-truck.glb', 0xc94038, -172, 20, Math.PI / 2, 22, { mass: 2.5, seatLat: 0.38, seatOffset: 1.35, seatHeight: 0.35 }],
-  ['kit-roadside-americana-50d40c/semi-tractor.glb', 0xb83333, -168, 4, 0, 22, { mass: 4.5, seatLat: 0.45, seatOffset: 0.95, seatHeight: 0.92 }],
-  ['kit-roadside-americana-50d40c/touring-motorcycle.glb', 0x444444, -143, -22, 0, 34, { mass: 0.4, seatLat: 0, seatOffset: -0.36, seatHeight: 0.30, seatAnim: 'MotoRide' }],
+  // Active AI Traffic Vehicles — spawned cleanly IN their right-hand lane facing travel direction!
+  ['saloon-car-06e7d9-default/saloon-car-06e7d9.glb', 0xaa2222, 12, -6.15, Math.PI / 2, 28, { ai: { idx: 2, speed: 10.5 } }],
+  ['berlin-ivory-taxi-8b5577-default/berlin-ivory-taxi-8b5577.glb', 0xe8d9a0, -40, -9.85, -Math.PI / 2, 29, { ai: { idx: 10, speed: 11.5 } }],
+  ['touring-motorcycle-3b1ad3-default/touring-motorcycle-3b1ad3.glb', 0x333333, -13.85, -34, 0, 34, { mass: 0.4, seatLat: 0, seatOffset: -0.36, seatHeight: 0.30, seatAnim: 'MotoRide', ai: { idx: 1, speed: 12 } }],
+  ['shared-dockless-bicycle-57e1d1-default/shared-dockless-bicycle-57e1d1.glb', 0x33aa55, 60, 41.85, Math.PI / 2, 10, { mass: 0.25, seatLat: 0, seatOffset: -0.33, seatHeight: 0.14, seatAnim: 'BikeRide', ai: { idx: 4, speed: 7 } }],
+  ['saloon-car-06e7d9-default/saloon-car-06e7d9.glb', 0x3355aa, 18, -89.85, -Math.PI / 2, 28, { ai: { idx: 7, speed: 10 } }],
+
+  // Map 2 Americana Desert Vehicles — Parked cleanly in Diner/Motel/Gas parking lots!
+  ['kit-roadside-americana-50d40c/patrol-cruiser.glb', 0x222222, -166.15, 6, 0, 34, { ai: { idx: 12, speed: 11 } }],
+  ['kit-roadside-americana-50d40c/pickup-truck.glb', 0x3ca0a0, -182, 12, -Math.PI / 2, 26, { seatLat: 0.35, seatOffset: 0.30, seatHeight: 0.22 }],
+  ['kit-roadside-americana-50d40c/tow-truck.glb', 0xc94038, -176, 18, Math.PI / 2, 22, { mass: 2.5, seatLat: 0.38, seatOffset: 1.35, seatHeight: 0.35 }],
+  ['kit-roadside-americana-50d40c/semi-tractor.glb', 0xb83333, -178, -26, 0, 22, { mass: 4.5, seatLat: 0.45, seatOffset: 0.95, seatHeight: 0.92 }],
+  ['kit-roadside-americana-50d40c/touring-motorcycle.glb', 0x444444, -146, -18, 0, 34, { mass: 0.4, seatLat: 0, seatOffset: -0.36, seatHeight: 0.30, seatAnim: 'MotoRide' }],
 
   // Floating & Drivable Boats in Water (WATER_Y = -1.2)
   // Small cruisers inside Harbour (can sail underneath all 3 river bridges!)
@@ -1597,13 +1829,12 @@ const PEOPLE = [
 
 async function start() {
   const fetchJson = p => fetch(p).then(r => (r.ok ? r.json() : null)).catch(() => null);
-  const [dClip, rClip, builtWorld, playerGltf, metroGltf, tramGltf, ...carResults] = await Promise.all([
+  const [dClip, rClip, builtWorld, playerGltf, metroGltf, ...carResults] = await Promise.all([
     fetchJson('main/assets/anim-driving.json'),
     fetchJson('main/assets/anim-ride.json'),
     buildWorld({ scene, load, prep }),
     load(M + 'teen-in-streetwear-base-default/teen-in-streetwear-base.glb'),
     load(M + 's-o-paulo-metro-a43124-default/s-o-paulo-metro-a43124.glb'),
-    load(M + 'kyoto-randen-tram-e6377f-default/kyoto-randen-tram-e6377f.glb'),
     ...CARS.map(async ([path, ...spec]) => [await load(M + path), spec]),
   ]);
   drivingJson = dClip;
@@ -1613,9 +1844,11 @@ async function start() {
   world = builtWorld;
   setupPlayer(playerGltf || peopleGltfs[0]);
 
-  for (const [gltf, spec] of carResults) setupVehicle(gltf, spec);
+  for (let i = 0; i < carResults.length; i++) {
+    const [gltf, spec] = carResults[i];
+    setupVehicle(gltf, spec, peopleGltfs[i % peopleGltfs.length] || playerGltf);
+  }
   setupTrain(metroGltf, 200, 12, 24, 'Metro Express');
-  setupTrain(tramGltf, 560, 9, 18, 'Kyoto Tram');
 
   const npcCoords = [
     [-6, -2, false], [6, -3, false], [-8, 10, true], [8, 30, true], [-4, 38, false],
