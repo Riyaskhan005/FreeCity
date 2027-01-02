@@ -92,6 +92,10 @@ export function createMultiplayerClient(handlers = {}) {
         emit('onPlayerProfile', m.id, m.name, m.avatar);
       } else if (m.type === 'shoot') {
         emit('onShoot', m);
+      } else if (m.type === 'world_state') {
+        emit('onWorldState', m.world);
+      } else if (m.type === 'event') {
+        emit('onEvent', m.id, m.ev);
       } else if (m.type === 'chat') {
         emit('onChat', m);
       } else if (m.type === 'room_settings') {
@@ -217,6 +221,12 @@ export function createMultiplayerClient(handlers = {}) {
           case 'shoot':
             emit('onShoot', m);
             break;
+          case 'world_state':
+            emit('onWorldState', m.world);
+            break;
+          case 'event':
+            emit('onEvent', m.id, m.ev);
+            break;
           case 'chat':
             emit('onChat', m);
             break;
@@ -292,6 +302,22 @@ export function createMultiplayerClient(handlers = {}) {
         ws.send(JSON.stringify({ type: 'shoot', ...shot }));
       } else if (mode === 'local' && bc) {
         bc.postMessage({ type: 'shoot', id: selfId, ...shot });
+      }
+    },
+    sendWorld(world) {
+      if (!roomCode || selfId !== hostId) return;
+      if (mode === 'ws' && ws?.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'world_state', world }));
+      } else if (mode === 'local' && bc) {
+        bc.postMessage({ type: 'world_state', id: selfId, world });
+      }
+    },
+    sendEvent(ev) {
+      if (!roomCode || !ev) return;
+      if (mode === 'ws' && ws?.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'event', ev }));
+      } else if (mode === 'local' && bc) {
+        bc.postMessage({ type: 'event', id: selfId, ev });
       }
     },
     sendChat(text) {

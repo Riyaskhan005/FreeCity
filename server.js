@@ -215,9 +215,25 @@ function handleMessage(client, msg) {
         id: client.id,
         ox: msg.ox, oy: msg.oy, oz: msg.oz,
         hx: msg.hx, hy: msg.hy, hz: msg.hz,
+        snd: typeof msg.snd === 'string' ? msg.snd.slice(0, 24) : null,
+        hitVehIdx: typeof msg.hitVehIdx === 'number' ? msg.hitVehIdx : -1,
         hitId: room.pvp ? msg.hitId : null,
         dmg: room.pvp ? Math.min(40, Number(msg.dmg) || 20) : 0,
       }, client.id);
+      break;
+    }
+
+    case 'world_state': {
+      const room = rooms.get(client.roomCode);
+      if (!room || room.hostId !== client.id || !msg.world) return;
+      broadcastRoom(room, { type: 'world_state', world: msg.world }, client.id);
+      break;
+    }
+
+    case 'event': {
+      const room = rooms.get(client.roomCode);
+      if (!room || !msg.ev || typeof msg.ev !== 'object') return;
+      broadcastRoom(room, { type: 'event', id: client.id, ev: msg.ev }, client.id);
       break;
     }
 

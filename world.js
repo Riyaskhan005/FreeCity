@@ -1814,6 +1814,141 @@ export async function buildWorld({ scene, load, prep }) {
     placeExt('tree', lx + 6, 0.13, 72, 0, { addCollider: true, sound: 'hit_tree' });
   }
 
+  /* Gun Shop (Outdoor Western 2-Story + Open Enterable Interior) after River Bridge at (-180, 62) */
+  const gunShops = [];
+  function buildGunShop(cx, cz) {
+    const gs = new THREE.Group();
+    gs.position.set(cx, 0.13, cz);
+    scene.add(gs);
+
+    const timberM = new THREE.MeshStandardMaterial({ color: 0xa7a093, roughness: 0.9 });
+    const darkSlateM = new THREE.MeshStandardMaterial({ color: 0x35414f, roughness: 0.85 });
+    const darkTrimM = new THREE.MeshStandardMaterial({ color: 0x262e38, roughness: 0.8 });
+    const deckM = new THREE.MeshStandardMaterial({ color: 0x67625c, roughness: 0.92 });
+    const interiorWallM = new THREE.MeshStandardMaterial({ color: 0xe6e3dc, roughness: 0.85 });
+    const woodFloorM = new THREE.MeshStandardMaterial({ color: 0x8f6b47, roughness: 0.82 });
+    const counterM = new THREE.MeshStandardMaterial({ color: 0xb96a33, roughness: 0.72 });
+    const glassM = new THREE.MeshStandardMaterial({ color: 0x88cbe8, roughness: 0.15, metalness: 0.25, transparent: true, opacity: 0.45 });
+    const slatGreenM = new THREE.MeshStandardMaterial({ color: 0x7cb342, roughness: 0.75 });
+    const crateM = new THREE.MeshStandardMaterial({ color: 0x5c6b4d, roughness: 0.85 });
+    const lightPanelM = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3d0, emissiveIntensity: 0.95 });
+
+    const part = (lx, ly, lz, sx, sy, sz, mat, collide = false, sound = 'hit_wall', roof = false) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
+      m.position.set(lx, ly, lz);
+      m.castShadow = !mat.transparent;
+      m.receiveShadow = true;
+      gs.add(m);
+      if (collide) {
+        staticColliders.push(createOBBFromBox(new THREE.Box3(
+          new V(cx + lx - sx / 2, 0.13 + ly - sy / 2, cz + lz - sz / 2),
+          new V(cx + lx + sx / 2, 0.13 + ly + sy / 2, cz + lz + sz / 2)
+        ), sound, true));
+      }
+      if (roof) {
+        m.updateMatrixWorld(true);
+        groundMeshes.push(m);
+        landMeshes.push(m);
+        roofMeshes.push(m);
+      }
+      return m;
+    };
+
+    // Raised wooden boardwalk deck + front steps facing North (z = 48 street)
+    part(0, 0.12, -0.4, 15.2, 0.24, 13.0, deckM, false, 'hit_wood', true);
+    part(0, 0.06, -7.15, 4.2, 0.12, 0.7, deckM, false, 'hit_wood', true);
+    part(0, 0.26, 0, 12.2, 0.06, 10.2, woodFloorM, false, 'hit_wood', true);
+
+    // Ground-floor outer/inner walls with 2.8m open front doorway at lx=0, lz=-5.0
+    part(-3.8, 2.1, -5.0, 4.6, 3.8, 0.35, timberM, true, 'hit_wall');
+    part(3.8, 2.1, -5.0, 4.6, 3.8, 0.35, timberM, true, 'hit_wall');
+    part(0, 3.45, -5.0, 3.2, 1.1, 0.35, timberM, false); // lintel above doorway
+    part(0, 2.1, 5.0, 12.2, 3.8, 0.35, timberM, true, 'hit_wall'); // back wall
+    part(-6.0, 2.1, 0, 0.35, 3.8, 10.2, timberM, true, 'hit_wall'); // west wall
+    part(6.0, 2.1, 0, 0.35, 3.8, 10.2, timberM, true, 'hit_wall'); // east wall
+
+    // Interior ceiling, glowing light panels & lime-green slatted gun wall
+    part(0, 3.92, 0, 11.8, 0.16, 9.8, interiorWallM, false, 'hit_wall', true);
+    for (const [lx, lz] of [[-2.8, -1.6], [2.8, -1.6], [-2.8, 2.0], [2.8, 2.0]]) {
+      part(lx, 3.82, lz, 1.6, 0.06, 1.2, lightPanelM, false);
+    }
+    part(0, 2.25, 4.68, 9.6, 2.2, 0.14, slatGreenM, false);
+    for (let ry = 1.3; ry <= 3.1; ry += 0.36) {
+      part(0, ry, 4.60, 9.6, 0.04, 0.06, darkTrimM, false);
+    }
+    part(0, 3.55, 4.55, 9.2, 0.08, 0.08, lightPanelM, false);
+
+    // Interior wooden counter, glass display cases & ammo crates
+    part(-3.4, 0.85, 1.5, 2.2, 1.0, 1.1, counterM, true, 'hit_wood');
+    part(3.4, 0.85, 1.5, 2.2, 1.0, 1.1, counterM, true, 'hit_wood');
+    part(0, 0.60, 1.5, 4.4, 0.52, 1.0, counterM, true, 'hit_wood');
+    part(0, 1.08, 1.5, 4.3, 0.44, 0.92, glassM, false);
+    part(-3.4, 1.52, 1.5, 0.75, 0.32, 0.46, crateM, false);
+    part(3.4, 1.52, 1.5, 0.75, 0.32, 0.46, crateM, false);
+
+    // Front & side covered porch awnings + posts matching reference
+    const frontAwning = part(0, 3.2, -5.85, 4.4, 0.16, 1.9, darkSlateM, false, 'hit_wood', true);
+    frontAwning.rotation.x = 0.22;
+    part(-1.9, 1.65, -6.55, 0.18, 2.9, 0.18, darkTrimM, true, 'hit_wood');
+    part(1.9, 1.65, -6.55, 0.18, 2.9, 0.18, darkTrimM, true, 'hit_wood');
+    const sideAwning = part(6.85, 3.05, 0.2, 1.9, 0.16, 5.4, darkSlateM, false, 'hit_wood', true);
+    sideAwning.rotation.z = -0.22;
+    part(7.45, 1.55, -2.1, 0.18, 2.8, 0.18, darkTrimM, true, 'hit_wood');
+    part(7.45, 1.55, 2.5, 0.18, 2.8, 0.18, darkTrimM, true, 'hit_wood');
+
+    // Second-story rear dark-slate gable wing + balcony railing
+    part(0, 5.5, 2.2, 11.4, 3.0, 5.0, darkSlateM, false, 'hit_wall', true);
+    part(0, 7.25, 2.2, 11.8, 0.45, 5.4, darkTrimM, false, 'hit_wall', true);
+    // Balcony parapet posts along front terrace roof
+    part(0, 4.45, -4.75, 11.8, 0.14, 0.14, timberM, false);
+    for (let px = -5.6; px <= 5.6; px += 1.4) part(px, 4.2, -4.75, 0.14, 0.55, 0.14, timberM, false);
+    part(-5.85, 4.45, -2.2, 0.14, 0.14, 5.0, timberM, false);
+    part(5.85, 4.45, -2.2, 0.14, 0.14, 5.0, timberM, false);
+
+    // Bold "GUNS" sign above front entrance
+    const sCan = document.createElement('canvas');
+    sCan.width = 256; sCan.height = 96;
+    const sCtx = sCan.getContext('2d');
+    sCtx.fillStyle = '#33291f';
+    sCtx.fillRect(0, 0, 256, 96);
+    sCtx.strokeStyle = '#d6b47a';
+    sCtx.lineWidth = 8;
+    sCtx.strokeRect(6, 6, 244, 84);
+    sCtx.fillStyle = '#ffd21f';
+    sCtx.font = 'bold 58px sans-serif';
+    sCtx.textAlign = 'center';
+    sCtx.textBaseline = 'middle';
+    sCtx.fillText('GUNS', 128, 50);
+    const signMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.4, 1.25),
+      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sCan) })
+    );
+    signMesh.position.set(0, 4.35, -5.22);
+    signMesh.rotation.y = Math.PI;
+    gs.add(signMesh);
+
+    // Glowing Gun Shop pickup/buy marker in front of the counter
+    const ringGeo = new THREE.RingGeometry(0.65, 0.85, 24);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xffd21f, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(0, 0.34, 0.1);
+    gs.add(ring);
+    const pLight = new THREE.PointLight(0xfff0c8, 1.5, 14);
+    pLight.position.set(0, 3.2, 0.5);
+    gs.add(pLight);
+    animatedProps.push({
+      update(t) {
+        ring.rotation.z = t * 1.4;
+        ringMat.opacity = 0.55 + Math.sin(t * 4) * 0.3;
+      }
+    });
+
+    interiors.push({ name: 'Americana Gun Shop (Inside)', minX: cx - 6.0, maxX: cx + 6.0, minZ: cz - 5.2, maxZ: cz + 5.1 });
+    gunShops.push({ name: 'Americana Gun Shop', x: cx, z: cz, counterX: cx, counterZ: cz + 0.1, rackZ: cz + 4.52 });
+  }
+  buildGunShop(-180, 62);
+
   /* Level crossing warning signs */
   for (const [sx, sz] of [[-17, -100], [-7, -108], [-17, 100], [-7, 92], [47, 92], [57, 100], [75, -13], [85, -3], [75, 35], [85, 45], [75, 67], [85, 77]]) {
     placeExt('sign', sx, 0.13, sz, 0, { addCollider: true, sound: 'hit_sign' });
@@ -1839,6 +1974,7 @@ export async function buildWorld({ scene, load, prep }) {
     interiors,
     bridges,
     hospitalHeart,
+    gunShops,
     waterMesh,
     trackSpline,
     getGroundHeight,

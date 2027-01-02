@@ -89,7 +89,21 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 .mpCode{font-size:22px;font-weight:800;letter-spacing:3px;color:#ffd21f;background:#14324a;padding:4px 12px;border-radius:6px;border:1px dashed #ffd21f88}
 .mpRoster{display:flex;flex-direction:column;gap:5px;max-height:150px;overflow:auto}
 .mpPeer{display:flex;align-items:center;justify-content:space-between;background:#14324a99;border-radius:6px;padding:5px 9px;font-size:12.5px}
-#mpBadge{position:fixed;top:calc(92px + env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));z-index:6;background:#14324add;border:1px solid #33d0ff88;border-radius:6px;padding:4px 10px;font-size:12px;font-weight:700;color:#bceeff;cursor:pointer;display:flex;align-items:center;gap:6px;backdrop-filter:blur(4px)}
+#mpBadge{position:fixed;top:calc(114px + env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));z-index:6;background:#14324add;border:1px solid #33d0ff88;border-radius:6px;padding:4px 10px;font-size:12px;font-weight:700;color:#bceeff;cursor:pointer;display:flex;align-items:center;gap:6px;backdrop-filter:blur(4px)}
+#moneyRow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:5px;font-size:12.5px;font-weight:700}
+#cashLbl{color:#66ee77}
+#wantedLbl{color:#ffd21f;letter-spacing:1px;font-size:13px}
+#wepLbl{margin-top:3px;font-size:11.5px;font-weight:600;color:#ffe699}
+#shopModal{position:fixed;inset:0;background:#091724d8;backdrop-filter:blur(8px);display:none;align-items:center;justify-content:center;z-index:11;padding:14px;box-sizing:border-box}
+#shopModal.open{display:flex}
+.shopGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;max-height:54dvh;overflow:auto;padding-right:4px}
+.shopItem{background:#0b1d2cbb;border:1px solid #ffffff22;border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:4px}
+.shopItem.eq{border-color:#ffd21f;background:#173954}
+.shopItem h4{margin:0;font-size:13px;color:#fff}
+.shopItem .meta{font-size:11px;color:#a8cce4}
+.shopItem button{margin-top:4px;padding:5px 8px;border-radius:5px;border:none;font:700 11.5px system-ui,sans-serif;cursor:pointer;background:#ffd21f;color:#102436}
+.shopItem button.own{background:#1c4463;color:#fff;border:1px solid #ffffff33}
+.shopItem button:disabled{opacity:.45;cursor:not-allowed}
 #mpBadge:hover{background:#1c4768}
 #chatWrap{position:fixed;left:max(10px,env(safe-area-inset-left));bottom:76px;width:min(310px,62vw);z-index:6;display:none;flex-direction:column;gap:4px}
 #chatWrap.show{display:flex}
@@ -129,7 +143,7 @@ body.touchMode #hudRight{bottom:auto;top:calc(96px + env(safe-area-inset-top));r
 body.touchMode #minimap{width:112px;height:80px;border-width:1.5px}
 body.touchMode #speed{font-size:20px;padding:2px 8px}
 body.touchMode #status{font-size:14px;min-width:142px;padding:5px 8px}
-body.touchMode #mpBadge{top:calc(74px + env(safe-area-inset-top));font-size:11px;padding:3px 8px}
+  body.touchMode #mpBadge{top:calc(96px + env(safe-area-inset-top));font-size:11px;padding:3px 8px}
 body.touchMode #chatWrap{left:max(10px,env(safe-area-inset-left));bottom:146px;width:min(240px,52vw)}
 body.touchMode #sub{bottom:144px;font-size:12px}
 @media (hover:none) and (pointer:coarse){
@@ -140,7 +154,7 @@ body.touchMode #sub{bottom:144px;font-size:12px}
   #minimap{width:112px;height:80px;border-width:1.5px}
   #speed{font-size:20px;padding:2px 8px}
   #status{font-size:14px;min-width:142px;padding:5px 8px}
-  #mpBadge{top:calc(74px + env(safe-area-inset-top));font-size:11px;padding:3px 8px}
+  #mpBadge{top:calc(96px + env(safe-area-inset-top));font-size:11px;padding:3px 8px}
   #chatWrap{left:max(10px,env(safe-area-inset-left));bottom:146px;width:min(240px,52vw)}
   #sub{bottom:144px;font-size:12px}
 }
@@ -168,8 +182,10 @@ body.touchMode #sub{bottom:144px;font-size:12px}
   <div id="mode">On Foot</div>
   <div id="zone">City Center</div>
   <div id="lifeRow"><span>❤️</span><div id="hpTrack"><div id="hpFill"></div></div><span id="hpNum">100</span></div>
+  <div id="moneyRow"><span id="cashLbl">$0</span><span id="wantedLbl">☆☆☆☆☆</span></div>
+  <div id="wepLbl">🔫 M9 Pistol (R: Switch)</div>
 </div>
-<div class="p" id="help">Click to capture mouse<br>WASD move/drive/sail, Shift sprint/boost<br>Space jump/brake/fly up (Q/Z down), E doors, H horn<br>F enter/exit car, boat, train, heli or plane<br>Click/Ctrl shoot, C/V cam, 1-9 warp, T chat, M menu</div>
+<div class="p" id="help">Click to capture mouse<br>WASD move/drive/sail, Shift sprint/boost<br>Space jump/brake/fly up (Q/Z down), E doors, H horn<br>F enter/exit car, boat, train, heli or plane<br>Click/Ctrl shoot, R weapon, B gun shop, C/V cam, 0-9 warp, T chat, M menu</div>
 <button id="mpBadge" title="Open Friends & Room Menu">🌐 Solo · Play with Friends</button>
 <div id="chatWrap"><div id="chatLog"></div><input id="chatIn" type="text" maxlength="120" placeholder="Type room chat & press Enter..."></div>
 <button id="menuBtn">⚙ Menu (M)</button>
@@ -203,6 +219,7 @@ body.touchMode #sub{bottom:144px;font-size:12px}
           <option value="Digit7">7 · Outer Ferry Pier</option>
           <option value="Digit8">8 · City Hospital</option>
           <option value="Digit9">9 · Police Station</option>
+          <option value="Digit0">0 · Gun Shop (After Bridge)</option>
         </select><button class="mBtn sec" id="btnWarp">Go</button></div>
       </div>
       <div class="mRow"><label>Emergency Respawn</label><button class="mBtn sec" id="btnRespawn">Hospital & Full HP</button></div>
@@ -293,7 +310,8 @@ body.touchMode #sub{bottom:144px;font-size:12px}
       <div class="mRow"><label>Jump / Brake / Fly Up</label><span>Space (Q fly down)</span></div>
       <div class="mRow"><label>Enter / Exit Vehicle</label><span>F</span></div>
       <div class="mRow"><label>Open All Doors / Horn</label><span>E / H</span></div>
-      <div class="mRow"><label>Shoot / Camera / Warp</label><span>Click or Ctrl · C/V · 1–9</span></div>
+      <div class="mRow"><label>Switch Weapon / Gun Shop</label><span>R / B</span></div>
+      <div class="mRow"><label>Shoot / Camera / Warp</label><span>Click or Ctrl · C/V · 0–9</span></div>
     </div>
     <div class="mActions">
       <button class="mBtn" id="btnPlay" style="flex:1">▶ Play / Resume</button>
@@ -308,9 +326,31 @@ body.touchMode #sub{bottom:144px;font-size:12px}
 <div id="cross"></div>
 <div id="sub"></div>
 <script src="main/voices/lines.js"></script>
+<div id="shopModal">
+  <div class="mCard" style="width:min(680px,96vw)">
+    <div class="mHead">
+      <h2>🔫 Americana Gun Shop</h2>
+      <span id="shopCashLbl" style="font-size:16px;font-weight:800;color:#66ee77">$0</span>
+    </div>
+    <div class="mTabs" id="shopTabs">
+      <button class="act" data-cat="all">All</button>
+      <button data-cat="pistol">Pistols</button>
+      <button data-cat="smg">SMG &amp; Shotgun</button>
+      <button data-cat="rifle">Rifles &amp; LMG</button>
+      <button data-cat="sniper">Snipers</button>
+      <button data-cat="melee">Melee</button>
+    </div>
+    <div class="shopGrid" id="shopGrid"></div>
+    <div class="mActions">
+      <button class="mBtn" id="btnCloseShop" style="flex:1">Done / Resume</button>
+    </div>
+  </div>
+</div>
 <div id="touch">
   <div id="joyWrap"><div id="joyKnob"></div></div>
   <div id="touchTop">
+    <button data-k="KeyB" id="btnTouchShop" style="display:none;background:#c47f14;border-color:#ffd21f" title="Gun Shop">Shop</button>
+    <button data-k="KeyR" title="Switch Weapon">Wep</button>
     <button data-k="KeyC" title="Toggle Camera">Cam</button>
     <button data-k="KeyH" title="Horn">Horn</button>
     <button data-k="KeyT" id="btnTouchChat" style="display:none" title="Room Chat">Chat</button>

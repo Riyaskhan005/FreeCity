@@ -99,18 +99,39 @@ const SOUND_NAMES = [
   'hit_person', 'hit_car', 'hit_bike', 'hit_wall', 'hit_bin', 'hit_sign',
   'hit_signal', 'hit_metal', 'hit_wood', 'hit_glass', 'hit_bush', 'hit_tree',
   'hit_barrel', 'hit_cone', 'hit_hydrant',
+  'sfx_pistol', 'sfx_deagle', 'sfx_smg', 'sfx_shotgun', 'sfx_rifle',
+  'sfx_sniper', 'sfx_melee', 'sfx_cash', 'sfx_siren', 'sfx_busted',
 ];
 const audioLoader = new THREE.AudioLoader();
 for (const n of SOUND_NAMES) {
   audioLoader.load(`main/sounds/${n}.wav`, b => { buffers[n] = b; }, undefined, () => {});
 }
-function play(n, vol = 0.6, at = null) {
+const sfxNetCool = new Map();
+function play(n, vol = 0.6, at = null, sync = true) {
   if (!buffers[n] || listener.context.state !== 'running') return;
   const a = at ? new THREE.PositionalAudio(listener) : new THREE.Audio(listener);
   a.setBuffer(buffers[n]).setVolume(vol);
   if (at) { a.setRefDistance(10); a.position.copy(at); scene.add(a); a.updateMatrixWorld(); }
   a.onEnded = () => { a.isPlaying = false; a.disconnect(); a.removeFromParent(); };
   a.play();
+  if (sync && mp?.status.roomCode && n && n !== 'gunshot') {
+    const nowMs = performance.now();
+    const gap = n === 'footstep' ? 380 : 90;
+    if ((sfxNetCool.get(n) || 0) < nowMs) {
+      sfxNetCool.set(n, nowMs + gap);
+      const pos = at || player?.root?.position;
+      if (pos) {
+        mp.sendEvent({
+          kind: 'sfx',
+          n,
+          v: +Math.min(1, vol).toFixed(2),
+          x: +pos.x.toFixed(1),
+          y: +pos.y.toFixed(1),
+          z: +pos.z.toFixed(1),
+        });
+      }
+    }
+  }
 }
 
 let engineLoop = null, engineLoopName = '';
@@ -132,10 +153,39 @@ function updateEngineAudio(activeVehicle) {
   }
 }
 
+let remoteEngineLoop = null, remoteEngineName = '';
+function updateRemoteVehicleAudio() {
+  if (driving || !mp?.status.roomCode || listener.context.state !== 'running') {
+    if (remoteEngineLoop) { try { remoteEngineLoop.stop(); remoteEngineLoop.disconnect(); } catch {} remoteEngineLoop = null; remoteEngineName = ''; }
+    return;
+  }
+  let bestDist = 52, bestVeh = null;
+  for (const v of vehicles) {
+    if (!v.remoteDriver || v.dead > 0) continue;
+    if (v.kind !== 'heli' && v.kind !== 'boat' && v.kind !== 'plane') continue;
+    const d = v.root.position.distanceTo(camera.position);
+    if (d < bestDist) { bestDist = d; bestVeh = v; }
+  }
+  const want = !bestVeh ? '' : bestVeh.kind === 'boat' ? 'boat_loop' : bestVeh.kind === 'plane' ? 'plane_loop' : 'heli_loop';
+  if (want !== remoteEngineName) {
+    if (remoteEngineLoop) { try { remoteEngineLoop.stop(); remoteEngineLoop.disconnect(); } catch {} remoteEngineLoop = null; }
+    remoteEngineName = want;
+    if (want && buffers[want]) {
+      remoteEngineLoop = new THREE.Audio(listener);
+      remoteEngineLoop.setBuffer(buffers[want]).setLoop(true).setVolume(0.05);
+      remoteEngineLoop.play();
+    }
+  }
+  if (remoteEngineLoop && bestVeh) {
+    const atten = Math.max(0, 1 - bestDist / 52);
+    remoteEngineLoop.setVolume(0.28 * atten * atten);
+  }
+}
+
 /* Voice clips + subtitle toast */
 const voiceAudio = new Audio();
 let voiceCool = 0, subT = 0;
-function speak(prefix, force = false) {
+function speak(prefix, force = false, netBroadcast = true) {
   if (!cfg.voices) return;
   if (!force && voiceCool > 0) return;
   voiceCool = 2.6;
@@ -150,6 +200,10 @@ function speak(prefix, force = false) {
     el.textContent = text;
     el.style.opacity = '1';
     subT = 2.8;
+  }
+  if (netBroadcast && mp?.status.roomCode && player?.root?.position) {
+    const p = player.root.position;
+    mp.sendEvent({ kind: 'voice', prefix, x: +p.x.toFixed(1), y: +p.y.toFixed(1), z: +p.z.toFixed(1) });
   }
 }
 
@@ -183,11 +237,14 @@ const WARPS = {
   Digit7: [-60, 120, 'Outer Ocean Ferry Pier'],
   Digit8: [30, 119, 'City Hospital'],
   Digit9: [76, 119, 'Police Station'],
+  Digit0: [-180, 50, 'Americana Gun Shop'],
 };
 function press(k) {
   listener.context.resume();
   if (k === 'KeyM') { toggleMenu(); return; }
-  if (menuOpen) return;
+  if (k === 'KeyB') { toggleShopModal(); return; }
+  if (menuOpen || shopOpen) return;
+  if (k === 'KeyR') { cycleWeapon(); return; }
   if (k === 'KeyT' && ready && mp?.status.roomCode) {
     const ci = $('chatIn');
     if (ci) {
@@ -328,7 +385,7 @@ for (const b of document.querySelectorAll('#touch button')) {
 /* Loading */
 const manager = new THREE.LoadingManager(), loader = new GLTFLoader(manager);
 let done = 0;
-const TOTAL = 67;
+const TOTAL = 68;
 function load(path) {
   return new Promise(res => {
     const end = g => { $('fill').style.width = Math.min(100, (++done / TOTAL * 100)) + '%'; res(g); };
@@ -349,14 +406,172 @@ function prep(o) {
 let world;
 let player, gun, flash, gunKick = 0, camKick = 0, cool = 0, stepT = 0;
 const vel = new V(), npcs = [], vehicles = [], trains = [], particles = [], impacts = [];
-let driving = null;
+let driving = null, mySeatIdx = 0;
 let vehAnim = null;
 let camTargetY = null;
 let charBank = {};
 let customProfile = Object.assign({}, CUSTOM_DEFAULTS, JSON.parse(localStorage.getItem('freecity_profile') || '{}'));
 const remotePlayers = new Map();
 let mp = null;
-let netSendT = 0;
+let netSendT = 0, worldSendT = 0;
+
+/* Weapons, Cash, Gun Shop & GTA Wanted / Police System */
+const WEAPONS = [
+  { id: 'ThirdPersonM9', name: 'M9 Pistol', cat: 'pistol', price: 0, dmg: 22, cool: 0.24, range: 90, pellets: 1, spread: 0.01, snd: 'sfx_pistol' },
+  { id: 'ThirdPersonG18', name: 'G18 Auto', cat: 'pistol', price: 250, dmg: 18, cool: 0.11, range: 85, pellets: 1, spread: 0.02, snd: 'sfx_pistol' },
+  { id: 'ThirdPersonDesertEagle', name: 'Desert Eagle', cat: 'pistol', price: 550, dmg: 48, cool: 0.38, range: 110, pellets: 1, spread: 0.008, snd: 'sfx_deagle' },
+  { id: 'ThirdPersonM1917', name: 'M1917 Revolver', cat: 'pistol', price: 420, dmg: 42, cool: 0.35, range: 100, pellets: 1, spread: 0.01, snd: 'sfx_deagle' },
+  { id: 'ThirdPersonMiniUzi', name: 'Mini Uzi', cat: 'smg', price: 750, dmg: 19, cool: 0.09, range: 85, pellets: 1, spread: 0.026, snd: 'sfx_smg' },
+  { id: 'ThirdPersonM1014', name: 'M1014 Shotgun', cat: 'smg', price: 1100, dmg: 16, cool: 0.58, range: 48, pellets: 6, spread: 0.065, snd: 'sfx_shotgun' },
+  { id: 'ThirdPersonM1873', name: 'M1873 Lever', cat: 'smg', price: 950, dmg: 46, cool: 0.48, range: 85, pellets: 2, spread: 0.025, snd: 'sfx_shotgun' },
+  { id: 'ThirdPersonAK47', name: 'AK-47', cat: 'rifle', price: 1500, dmg: 30, cool: 0.13, range: 120, pellets: 1, spread: 0.016, snd: 'sfx_rifle' },
+  { id: 'ThirdPersonM4A1', name: 'M4A1 Carbine', cat: 'rifle', price: 1700, dmg: 28, cool: 0.11, range: 125, pellets: 1, spread: 0.012, snd: 'sfx_rifle' },
+  { id: 'ThirdPersonSCARL', name: 'SCAR-L', cat: 'rifle', price: 1950, dmg: 32, cool: 0.12, range: 130, pellets: 1, spread: 0.011, snd: 'sfx_rifle' },
+  { id: 'ThirdPersonGROZA', name: 'GROZA', cat: 'rifle', price: 1850, dmg: 31, cool: 0.12, range: 115, pellets: 1, spread: 0.015, snd: 'sfx_rifle' },
+  { id: 'AN94  ', name: 'AN-94', cat: 'rifle', price: 1600, dmg: 29, cool: 0.12, range: 120, pellets: 1, spread: 0.013, snd: 'sfx_rifle' },
+  { id: 'G36  ', name: 'G36C', cat: 'rifle', price: 1650, dmg: 28, cool: 0.115, range: 120, pellets: 1, spread: 0.013, snd: 'sfx_rifle' },
+  { id: 'M249  ', name: 'M249 LMG', cat: 'rifle', price: 2800, dmg: 26, cool: 0.085, range: 130, pellets: 1, spread: 0.022, snd: 'sfx_rifle' },
+  { id: 'ThirdPersonM14', name: 'M14 DMR', cat: 'sniper', price: 2200, dmg: 56, cool: 0.34, range: 160, pellets: 1, spread: 0.005, snd: 'sfx_sniper' },
+  { id: 'ThirdPersonKAR98K', name: 'Kar98k', cat: 'sniper', price: 2400, dmg: 78, cool: 0.65, range: 185, pellets: 1, spread: 0.003, snd: 'sfx_sniper' },
+  { id: 'ThirdPersonM24', name: 'M24 Sniper', cat: 'sniper', price: 2900, dmg: 88, cool: 0.72, range: 200, pellets: 1, spread: 0.002, snd: 'sfx_sniper' },
+  { id: 'ThirdPersonAWP', name: 'AWP Magnum', cat: 'sniper', price: 3600, dmg: 110, cool: 0.85, range: 220, pellets: 1, spread: 0.001, snd: 'sfx_sniper' },
+  { id: 'ThirdPersonM82B', name: 'M82B .50 Cal', cat: 'sniper', price: 4500, dmg: 135, cool: 0.92, range: 240, pellets: 1, spread: 0.001, snd: 'sfx_sniper' },
+  { id: 'ThirdPersonKnife_01', name: 'Combat Knife', cat: 'melee', price: 0, dmg: 34, cool: 0.32, range: 3.4, pellets: 1, spread: 0, snd: 'sfx_melee', melee: true },
+  { id: 'ThirdPersonKnife_02', name: 'Tactical Knife', cat: 'melee', price: 120, dmg: 40, cool: 0.30, range: 3.5, pellets: 1, spread: 0, snd: 'sfx_melee', melee: true },
+  { id: 'ThirdPersonKnife_03', name: 'Bowie Blade', cat: 'melee', price: 180, dmg: 45, cool: 0.32, range: 3.6, pellets: 1, spread: 0, snd: 'sfx_melee', melee: true },
+  { id: 'ThirdPersonBaseballBat', name: 'Baseball Bat', cat: 'melee', price: 220, dmg: 48, cool: 0.38, range: 3.8, pellets: 1, spread: 0, snd: 'sfx_melee', melee: true },
+  { id: 'ThirdPersonPoliceBaton_02', name: 'Police Baton', cat: 'melee', price: 260, dmg: 50, cool: 0.35, range: 3.7, pellets: 1, spread: 0, snd: 'sfx_melee', melee: true },
+  { id: 'ThirdPersonHammer_01', name: 'Hammer', cat: 'melee', price: 240, dmg: 52, cool: 0.40, range: 3.6, pellets: 1, spread: 0, snd: 'sfx_melee', melee: true },
+  { id: 'ThirdPersonPan', name: 'Iron Pan', cat: 'melee', price: 300, dmg: 55, cool: 0.42, range: 3.6, pellets: 1, spread: 0, snd: 'sfx_melee', melee: true },
+  { id: 'ThirdPersonShovel', name: 'Trench Shovel', cat: 'melee', price: 340, dmg: 58, cool: 0.44, range: 3.9, pellets: 1, spread: 0, snd: 'sfx_melee', melee: true },
+  { id: 'ThirdPersonPickAxe', name: 'Pickaxe', cat: 'melee', price: 420, dmg: 64, cool: 0.46, range: 3.9, pellets: 1, spread: 0, snd: 'sfx_melee', melee: true },
+  { id: 'ThirdPersonFireAxe', name: 'Fire Axe', cat: 'melee', price: 480, dmg: 70, cool: 0.48, range: 4.0, pellets: 1, spread: 0, snd: 'sfx_melee', melee: true },
+  { id: 'ThirdPersonKatana_01', name: 'Katana', cat: 'melee', price: 650, dmg: 85, cool: 0.34, range: 4.2, pellets: 1, spread: 0, snd: 'sfx_melee', melee: true },
+];
+const WEAPON_MAP = new Map(WEAPONS.map(w => [w.id, w]));
+const weaponBank = {};
+let money = Math.max(0, Number(localStorage.getItem('freecity_cash') || 350));
+let ownedWeapons = new Set(JSON.parse(localStorage.getItem('freecity_weps') || '["ThirdPersonM9","ThirdPersonKnife_01"]'));
+if (!ownedWeapons.has('ThirdPersonM9')) ownedWeapons.add('ThirdPersonM9');
+let equippedWeaponId = localStorage.getItem('freecity_eqwep') || 'ThirdPersonM9';
+if (!WEAPON_MAP.has(equippedWeaponId) || !ownedWeapons.has(equippedWeaponId)) equippedWeaponId = 'ThirdPersonM9';
+let wanted = 0, wantedTimer = 0, bustProg = 0, sirenCool = 0, crimeCount = 0, crimeDecayT = 0, shopOpen = false, shopCat = 'all';
+
+const getEquippedWeapon = () => WEAPON_MAP.get(equippedWeaponId) || WEAPONS[0];
+function saveArsenal() {
+  try {
+    localStorage.setItem('freecity_cash', String(Math.round(money)));
+    localStorage.setItem('freecity_weps', JSON.stringify([...ownedWeapons]));
+    localStorage.setItem('freecity_eqwep', equippedWeaponId);
+  } catch {}
+}
+function updateEconomyHUD() {
+  if ($('cashLbl')) $('cashLbl').textContent = '$' + Math.round(money).toLocaleString();
+  if ($('shopCashLbl')) $('shopCashLbl').textContent = '$' + Math.round(money).toLocaleString();
+  if ($('wantedLbl')) {
+    $('wantedLbl').textContent = '★'.repeat(wanted) + '☆'.repeat(5 - wanted);
+    $('wantedLbl').style.color = wanted > 0 ? '#ff4444' : '#ffd21f';
+  }
+  const w = getEquippedWeapon();
+  if ($('wepLbl')) $('wepLbl').textContent = `${w.melee ? '🔪' : '🔫'} ${w.name} (R: Switch)`;
+}
+function awardCash(amount, reason = '') {
+  if (!amount || amount <= 0) return;
+  money += amount;
+  saveArsenal();
+  updateEconomyHUD();
+  play('sfx_cash', 0.45, null, false);
+  if (reason) showToast(`+$${amount} ${reason}`, 1.7);
+}
+function addCrime(stars, reason = '') {
+  const prev = wanted;
+  wanted = Math.min(5, Math.max(wanted + stars, stars));
+  wantedTimer = 28;
+  updateEconomyHUD();
+  if (wanted > prev) {
+    play('sfx_siren', 0.45, null, false);
+    showToast(`🚨 ${'★'.repeat(wanted)} WANTED! ${reason}`, 2.4);
+  }
+}
+function nearGunShop() {
+  if (!player || !world?.gunShops?.length) return null;
+  const p = player.root.position;
+  for (const gs of world.gunShops) {
+    if (Math.hypot(p.x - gs.counterX, p.z - gs.counterZ) < 5.5 && Math.abs(p.y - 0.13) < 3.0) return gs;
+  }
+  return null;
+}
+function renderShopModal() {
+  const grid = $('shopGrid');
+  if (!grid) return;
+  updateEconomyHUD();
+  grid.innerHTML = '';
+  const list = shopCat === 'all' ? WEAPONS : WEAPONS.filter(w => w.cat === shopCat);
+  for (const w of list) {
+    const owned = ownedWeapons.has(w.id);
+    const eq = equippedWeaponId === w.id;
+    const card = document.createElement('div');
+    card.className = 'shopItem' + (eq ? ' eq' : '');
+    const stat = w.melee ? `Melee · DMG ${w.dmg}` : `DMG ${w.dmg} · Range ${w.range}m`;
+    card.innerHTML = `<h4>${w.name}</h4><div class="meta">${stat}</div><div class="meta" style="color:${owned ? '#66ee77' : '#ffd21f'}">${owned ? 'Owned' : '$' + w.price.toLocaleString()}</div>`;
+    const btn = document.createElement('button');
+    if (eq) {
+      btn.textContent = 'Equipped';
+      btn.disabled = true;
+      btn.className = 'own';
+    } else if (owned) {
+      btn.textContent = 'Equip';
+      btn.className = 'own';
+      btn.onclick = () => {
+        equippedWeaponId = w.id;
+        saveArsenal();
+        rebuildPlayerWeapon();
+        updateEconomyHUD();
+        renderShopModal();
+      };
+    } else {
+      btn.textContent = `Buy $${w.price}`;
+      btn.disabled = money < w.price;
+      btn.onclick = () => {
+        if (money < w.price) return;
+        money -= w.price;
+        ownedWeapons.add(w.id);
+        equippedWeaponId = w.id;
+        saveArsenal();
+        play('sfx_cash', 0.6, null, false);
+        rebuildPlayerWeapon();
+        updateEconomyHUD();
+        renderShopModal();
+        showToast(`Purchased & equipped ${w.name}!`, 2.0);
+      };
+    }
+    card.appendChild(btn);
+    grid.appendChild(card);
+  }
+}
+function toggleShopModal(force = null) {
+  if (force === null && !shopOpen && !nearGunShop()) {
+    showToast('Visit the Americana Gun Shop after the River Bridge! (Warp 0)', 2.2);
+    return;
+  }
+  shopOpen = force !== null ? force : !shopOpen;
+  $('shopModal')?.classList.toggle('open', shopOpen);
+  if (shopOpen) {
+    for (const k in keys) keys[k] = false;
+    if (document.pointerLockElement) document.exitPointerLock();
+    renderShopModal();
+  }
+}
+function cycleWeapon() {
+  const list = WEAPONS.filter(w => ownedWeapons.has(w.id));
+  if (list.length <= 1) return;
+  const idx = list.findIndex(w => w.id === equippedWeaponId);
+  equippedWeaponId = list[(idx + 1) % list.length].id;
+  saveArsenal();
+  rebuildPlayerWeapon();
+  updateEconomyHUD();
+  showToast(`Equipped: ${getEquippedWeapon().name}`, 1.4);
+}
 let previewYaw = 0.35;
 
 /* OBB & Sphere Collision Helpers */
@@ -488,18 +703,23 @@ function spawnParticle(pos, color, size, vy, life, spread = 1.5) {
   });
 }
 
-function triggerExplosion(v, byPlayer = false) {
+function triggerExplosion(v, byPlayer = false, sync = true) {
   if (v.exploded) return;
   v.exploded = true;
   v.dead = 12;
   v.speed = 0;
-  play('explosion', 0.9, v.root.position);
+  play('explosion', 0.9, v.root.position, sync);
+  if (sync && mp?.status.roomCode) {
+    const vi = vehicles.indexOf(v);
+    if (vi >= 0) mp.sendEvent({ kind: 'veh_event', op: 'explode', idx: vi });
+  }
   for (let i = 0; i < 18; i++) {
     spawnParticle(v.root.position.clone().add(new V(0, 1, 0)), i % 2 ? 0xff6611 : 0x333333, 0.45 + Math.random() * 0.6, 3 + Math.random() * 6, 1.1, 7);
   }
   const blastDist = player.root.position.distanceTo(v.root.position);
   if (driving === v) {
     driving = null;
+    mySeatIdx = 0;
     player.root.position.set(v.root.position.x + 3, world.getGroundHeight(v.root.position.x + 3, v.root.position.z) + 0.5, v.root.position.z);
     player.root.visible = gun.visible = true;
     setAnim(player, 'Idle');
@@ -828,6 +1048,36 @@ function setAnim(ch, n, instant = false) {
   ch.cur = a;
 }
 
+function makeGunMesh(weaponId = equippedWeaponId) {
+  const grp = new THREE.Group();
+  const tpl = weaponBank[weaponId];
+  let muzZ = 0.36;
+  if (tpl) {
+    const model = tpl.clone();
+    grp.add(model);
+    muzZ = tpl.userData.muzzleZ || 0.42;
+  } else {
+    const m = new THREE.MeshStandardMaterial({ color: 0x222222, metalness: 0.8, roughness: 0.35 });
+    const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, 0.36), m); barrel.position.z = 0.14;
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.08), m); grip.position.y = -0.09;
+    grp.add(barrel, grip);
+  }
+  const fl = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 4), new THREE.MeshBasicMaterial({ color: 0xffd050 }));
+  fl.position.z = muzZ;
+  fl.visible = false;
+  grp.add(fl);
+  return { grp, fl };
+}
+
+function rebuildPlayerWeapon() {
+  if (!scene) return;
+  if (gun) gun.removeFromParent();
+  const built = makeGunMesh(equippedWeaponId);
+  gun = built.grp;
+  flash = built.fl;
+  scene.add(gun);
+}
+
 function setupPlayer(gltf) {
   player = makeCharacter(gltf, customProfile);
   player.hp = 100;
@@ -836,14 +1086,8 @@ function setupPlayer(gltf) {
   player.root.position.set(-4, world.getGroundHeight(-4, -4), -4);
   player.root.rotation.y = yaw;
   updateHealthHUD();
-  gun = new THREE.Group();
-  const m = new THREE.MeshStandardMaterial({ color: 0x222222, metalness: 0.8, roughness: 0.35 });
-  const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, 0.36), m); barrel.position.z = 0.14;
-  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.16, 0.08), m); grip.position.y = -0.09;
-  flash = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 4), new THREE.MeshBasicMaterial({ color: 0xffd050 }));
-  flash.position.z = 0.38; flash.visible = false;
-  gun.add(barrel, grip, flash);
-  scene.add(gun);
+  updateEconomyHUD();
+  rebuildPlayerWeapon();
   player.hand = player.model.getObjectByName('RightHand');
 }
 
@@ -884,10 +1128,14 @@ function updateHealthHUD() {
 
 function respawnAtHospital(msg = '🏥 Recovered at City Hospital!') {
   if (driving) {
-    if (driving.kind !== 'train') driving.speed = 0;
+    if (driving.kind !== 'train' && mySeatIdx === 0) driving.speed = 0;
     driving = null;
+    mySeatIdx = 0;
   }
   vehAnim = null;
+  wanted = 0;
+  wantedTimer = 0;
+  bustProg = 0;
   player.hp = player.maxHp;
   player.invulnT = 1.5;
   player.vy = 0;
@@ -899,11 +1147,43 @@ function respawnAtHospital(msg = '🏥 Recovered at City Hospital!') {
   setAnim(player, 'Idle', true);
   updateEngineAudio(null);
   updateHealthHUD();
+  updateEconomyHUD();
   play('arrive', 0.5);
   showToast(msg, 2.5);
 }
 
-function damagePlayer(amount) {
+function arrestPlayer() {
+  if (driving) {
+    if (driving.kind !== 'train' && mySeatIdx === 0) driving.speed = 0;
+    driving = null;
+    mySeatIdx = 0;
+  }
+  vehAnim = null;
+  wanted = 0;
+  wantedTimer = 0;
+  bustProg = 0;
+  const bail = Math.min(money, 50);
+  if (bail > 0) {
+    money -= bail;
+    saveArsenal();
+  }
+  player.hp = player.maxHp;
+  player.invulnT = 2.0;
+  player.vy = 0;
+  vel.set(0, 0, 0);
+  const px = 76, pz = 119;
+  player.root.position.set(px, world.getGroundHeight(px, pz) + 0.15, pz);
+  player.root.rotation.set(0, Math.PI, 0);
+  player.root.visible = gun.visible = true;
+  setAnim(player, 'Idle', true);
+  updateEngineAudio(null);
+  updateHealthHUD();
+  updateEconomyHUD();
+  play('sfx_busted', 0.85, null, false);
+  showToast(bail > 0 ? `🚔 BUSTED! -$${bail} bail · Released at Police Station` : '🚔 BUSTED! Released at Police Station', 2.8);
+}
+
+function damagePlayer(amount, attackerName = null) {
   if (!player || cfg.god || amount <= 0 || player.invulnT > 0) return;
   player.hp = Math.max(0, player.hp - amount);
   player.invulnT = 0.65;
@@ -912,7 +1192,10 @@ function damagePlayer(amount) {
   updateHealthHUD();
   play('hit_person', 0.65);
   if (player.hp <= 0) {
-    respawnAtHospital('🏥 Downed! Treated at City Hospital');
+    if (attackerName && mp?.status.roomCode) {
+      mp.sendEvent({ kind: 'kill_feed', killer: attackerName, victim: customProfile.name || 'Player' });
+    }
+    respawnAtHospital(attackerName ? `💥 Eliminated by ${attackerName}!` : '🏥 Downed! Treated at City Hospital');
   }
 }
 
@@ -968,7 +1251,9 @@ function createNPC(entry, x, z, opts = {}) {
   return n;
 }
 
-function knockNPC(n, fromPos, force = 8, byPlayer = true) {
+function knockNPC(n, fromPos, force = 8, byPlayer = true, sync = true) {
+  if (!n) return;
+  const wasDead = n.dead > 0;
   n.dead = 7;
   const d = n.root.position.clone().sub(fromPos);
   d.y = 0;
@@ -978,8 +1263,30 @@ function knockNPC(n, fromPos, force = 8, byPlayer = true) {
   n.kvz = d.z * force;
   n.vy = 4.5 + Math.min(5, force * 0.35);
   n.root.rotation.x = -Math.PI / 2;
-  play('hit_person', 0.75, n.root.position);
-  if (byPlayer) speak(n.isFemale ? 'female_hit' : 'male_hit');
+  play('hit_person', 0.75, n.root.position, sync);
+  if (byPlayer && !wasDead) {
+    speak(n.isFemale ? 'female_hit' : 'male_hit', false, sync);
+    const reward = n.isPolice ? 120 : (45 + Math.floor(Math.random() * 50));
+    awardCash(reward, n.isPolice ? 'Officer Down' : 'NPC Eliminated');
+    crimeCount++;
+    crimeDecayT = 22;
+    if (n.isPolice) {
+      addCrime(2, 'Assaulted Police Officer');
+    } else {
+      const copNear = npcs.some(c => c !== n && c.isPolice && !c.dead && c.root.position.distanceTo(n.root.position) < 28);
+      if (copNear || crimeCount >= 2) addCrime(1, copNear ? 'Crime Witnessed by Police' : 'Multiple Crimes');
+    }
+  }
+  if (sync && mp?.status.roomCode) {
+    const idx = npcs.indexOf(n);
+    if (idx >= 0) {
+      mp.sendEvent({
+        kind: 'npc_hit', idx,
+        fx: +fromPos.x.toFixed(1), fy: +fromPos.y.toFixed(1), fz: +fromPos.z.toFixed(1),
+        force: +force.toFixed(1), byPlayer: !!byPlayer,
+      });
+    }
+  }
 }
 
 /* Vehicles, Boats, Trains, Airliner */
@@ -1043,8 +1350,63 @@ function setupVehicle(gltf, spec, driverGltf = null) {
   root.add(inner);
 
   const isTwoWheel = opts.seatAnim === 'BikeRide' || opts.seatAnim === 'MotoRide';
+  const sLat = opts.seatLat ?? (kind === 'boat' ? -0.35 : (size.x < 1.3 ? 0 : 0.34));
+  const sOff = opts.seatOffset ?? (kind === 'boat' ? 0.2 : kind === 'plane' ? 2.5 : 0.2);
+  const sH = opts.seatHeight ?? (kind === 'boat' ? 0.55 : kind === 'plane' ? 1.8 : -0.10);
+  let seats = opts.seats;
+  if (!seats) {
+    if (opts.seatAnim === 'BikeRide') {
+      seats = [{ lat: sLat, off: sOff, h: sH, side: 1 }];
+    } else if (opts.seatAnim === 'MotoRide') {
+      seats = [
+        { lat: 0, off: sOff, h: sH, side: 1 },
+        { lat: 0, off: sOff - 0.54, h: sH + 0.06, side: -1 },
+      ];
+    } else if (kind === 'heli') {
+      seats = [
+        { lat: sLat, off: sOff, h: sH, side: 1 },
+        { lat: -sLat, off: sOff, h: sH, side: -1 },
+        { lat: 0.42, off: sOff - 1.05, h: sH, side: 1 },
+        { lat: -0.42, off: sOff - 1.05, h: sH, side: -1 },
+      ];
+    } else if (kind === 'boat') {
+      seats = [
+        { lat: sLat, off: sOff, h: sH, side: -1 },
+        { lat: -sLat || 0.35, off: sOff, h: sH, side: 1 },
+        { lat: -0.42, off: sOff - 1.05, h: sH, side: -1 },
+        { lat: 0.42, off: sOff - 1.05, h: sH, side: 1 },
+      ];
+    } else if (kind === 'plane') {
+      seats = [
+        { lat: sLat, off: sOff, h: sH, side: 1 },
+        { lat: -sLat, off: sOff, h: sH, side: -1 },
+        { lat: sLat, off: sOff - 1.6, h: sH, side: 1 },
+        { lat: -sLat, off: sOff - 1.6, h: sH, side: -1 },
+      ];
+    } else if (size.z > 6.5) {
+      seats = [
+        { lat: sLat, off: sOff, h: sH, side: 1 },
+        { lat: -sLat, off: sOff - 1.5, h: sH, side: -1 },
+        { lat: sLat, off: sOff - 1.5, h: sH, side: 1 },
+        { lat: -sLat, off: sOff - 3.0, h: sH, side: -1 },
+        { lat: sLat, off: sOff - 3.0, h: sH, side: 1 },
+      ];
+    } else {
+      const dSign = Math.sign(sLat) || 1;
+      seats = [
+        { lat: sLat, off: sOff, h: sH, side: dSign },
+        { lat: -sLat, off: sOff, h: sH, side: -dSign },
+      ];
+      if (size.z > 3.7 && !/truck|semi|tow|tractor/.test(path)) {
+        seats.push(
+          { lat: sLat, off: sOff - 0.88, h: sH, side: dSign },
+          { lat: -sLat, off: sOff - 0.88, h: sH, side: -dSign }
+        );
+      }
+    }
+  }
   const v = {
-    root, inner, model, doors, driverDoor, kind, isTwoWheel,
+    root, inner, model, doors, driverDoor, activeDoor: driverDoor, kind, isTwoWheel,
     open: false, openDriver: false, doorCloseT: 0, speed: 0, max,
     w: kind === 'heli' ? 1.35 : Math.min(size.x / 2, kind === 'plane' ? 3.5 : size.x / 2),
     half: kind === 'heli' ? 3.2 : size.z / 2,
@@ -1055,9 +1417,11 @@ function setupVehicle(gltf, spec, driverGltf = null) {
     rotorSpeed: 0,
     crankAngle: 0, lean: isTwoWheel ? 0.09 : 0, steerAngle: 0,
     wheelDir: f,
-    seatLat: opts.seatLat ?? (kind === 'boat' ? -0.35 : (size.x < 1.3 ? 0 : 0.34)),
-    seatOffset: opts.seatOffset ?? (kind === 'boat' ? 0.2 : kind === 'plane' ? 2.5 : 0.2),
-    seatHeight: opts.seatHeight ?? (kind === 'boat' ? 0.55 : kind === 'plane' ? 1.8 : -0.10),
+    seatLat: sLat,
+    seatOffset: sOff,
+    seatHeight: sH,
+    seats,
+    occupants: {},
     seatAnim: opts.seatAnim ?? (size.x < 1.3 ? 'MotoRide' : 'Driving'),
     mass: opts.mass ?? (kind === 'boat' ? 5 : kind === 'plane' ? 8 : size.x * size.z * 0.14),
     hp: 100, kvx: 0, kvz: 0, angVel: 0, vy: 0, pitch: 0, roll: 0,
@@ -1235,10 +1599,36 @@ function nearest() {
   return [best, d];
 }
 
-function getDoorStandPos(v, side = 1) {
+function getSeatSpec(v, seatIdx = 0) {
+  return v.seats?.[seatIdx] || { lat: v.seatLat || 0, off: v.seatOffset || 0, h: v.seatHeight || 0, side: Math.sign(v.seatLat || 1) || 1 };
+}
+
+function getDoorForSeat(v, seatIdx = 0) {
+  if (!v?.doors?.length) return null;
+  if (seatIdx === 0) return v.driverDoor;
+  const spec = getSeatSpec(v, seatIdx);
+  const wantSide = (v.wheelDir || 1) * (Math.sign(spec.side || -1) || -1);
+  const sideDoors = v.doors.filter(d => !d.isRearOrTrunk && Math.abs(d.side) > 0);
+  const sameSide = sideDoors.filter(d => d.side === wantSide).sort((a, b) => a.frontScore - b.frontScore);
+  if (sameSide.length) return seatIdx >= 2 ? sameSide[0] : sameSide[sameSide.length - 1];
+  return sideDoors[0] || v.driverDoor;
+}
+
+function getFreeSeatIndex(v) {
+  if (!v) return -1;
+  if (!v.remoteDriver) return 0;
+  const total = v.seats?.length || 1;
+  for (let i = 1; i < total; i++) {
+    if (!v.occupants?.[i]) return i;
+  }
+  return -1;
+}
+
+function getDoorStandPos(v, side = 1, seatIdx = 0) {
   const a = v.root.rotation.y, p = v.root.position;
+  const spec = getSeatSpec(v, seatIdx);
   const dist = v.w + (v.kind === 'heli' ? 0.65 : 0.95);
-  const off = v.kind === 'heli' ? -0.15 : (v.seatOffset || 0);
+  const off = v.kind === 'heli' ? (seatIdx >= 2 ? -0.35 : -0.15) : (spec.off || 0);
   const ex = p.x + Math.cos(a) * dist * side + Math.sin(a) * off;
   const ez = p.z - Math.sin(a) * dist * side + Math.cos(a) * off;
   let gy = world.getGroundHeight(ex, ez, p.y);
@@ -1252,21 +1642,22 @@ function getDoorStandPos(v, side = 1) {
   return new V(ex, v.kind === 'boat' ? Math.max(gy, WATER_Y - 1.1) : gy, ez);
 }
 
-function getSeatWorldPos(v) {
+function getSeatWorldPos(v, seatIdx = 0) {
   const a = v.root.rotation.y, sf = Math.sin(a), cf = Math.cos(a);
-  const lat = v.seatLat || 0;
+  const spec = getSeatSpec(v, seatIdx);
   return new V(
-    v.root.position.x + sf * v.seatOffset + cf * lat,
-    v.root.position.y + v.seatHeight,
-    v.root.position.z + cf * v.seatOffset - sf * lat
+    v.root.position.x + sf * spec.off + cf * spec.lat,
+    v.root.position.y + spec.h,
+    v.root.position.z + cf * spec.off - sf * spec.lat
   );
 }
 
-function findSafeExitPos(v) {
+function findSafeExitPos(v, seatIdx = 0) {
   const a = v.root.rotation.y, p = v.root.position;
+  const spec = getSeatSpec(v, seatIdx);
   if (v.kind === 'boat') {
-    const off = v.seatOffset || 0;
-    const oppSide = v.seatLat ? -Math.sign(v.seatLat) * 0.5 : 0.4;
+    const off = spec.off || 0;
+    const oppSide = spec.lat ? -Math.sign(spec.lat) * 0.5 : 0.4;
     const boatSpots = [
       [0.15, off - 1.35],
       [0, off - 1.7],
@@ -1279,24 +1670,25 @@ function findSafeExitPos(v) {
     for (const [lx, lz] of boatSpots) {
       const ex = p.x + Math.sin(a) * lz + Math.cos(a) * lx;
       const ez = p.z + Math.cos(a) * lz - Math.sin(a) * lx;
-      const bd = getBoatDeckAt(ex, ez, p.y + v.seatHeight + 0.6);
-      if (bd && bd.boat === v && bd.y >= p.y - 0.15 && bd.y <= p.y + v.seatHeight + 0.45) {
+      const bd = getBoatDeckAt(ex, ez, p.y + spec.h + 0.6);
+      if (bd && bd.boat === v && bd.y >= p.y - 0.15 && bd.y <= p.y + spec.h + 0.45) {
         return new V(ex, bd.y, ez);
       }
     }
     const ex = p.x + Math.sin(a) * (off - 1.45);
     const ez = p.z + Math.cos(a) * (off - 1.45);
-    return new V(ex, p.y + Math.max(0.48, v.seatHeight - 0.15), ez);
+    return new V(ex, p.y + Math.max(0.48, spec.h - 0.15), ez);
   }
+  const sPref = Math.sign(spec.side || spec.lat || 1) || 1;
   let fallback = null;
   const candidates = v.kind === 'heli'
     ? [
-        [1, -0.15, v.w + 0.65], [-1, -0.15, v.w + 0.65],
-        [1, 0, v.w + 1.05], [-1, 0, v.w + 1.05],
+        [sPref, -0.15, v.w + 0.65], [-sPref, -0.15, v.w + 0.65],
+        [sPref, 0, v.w + 1.05], [-sPref, 0, v.w + 1.05],
         [0, 1, 2.2], [0, -1, 2.2],
         [0, 1, v.half + 1.0], [0, -1, v.half + 1.0],
       ]
-    : [[1, 0, v.w + 1.05], [-1, 0, v.w + 1.05], [0, -1, v.half + 1.2], [0, 1, v.half + 1.2]];
+    : [[sPref, 0, v.w + 1.05], [-sPref, 0, v.w + 1.05], [0, -1, v.half + 1.2], [0, 1, v.half + 1.2]];
   for (const [s, f, dist] of candidates) {
     const ex = p.x + Math.cos(a) * dist * s + Math.sin(a) * dist * f;
     const ez = p.z - Math.sin(a) * dist * s + Math.cos(a) * dist * f;
@@ -1371,50 +1763,65 @@ function toggleVehicle() {
   if (vehAnim) return; // ignore double-press mid get-in / get-out animation
   if (driving) {
     const v = driving;
-    if (v.kind !== 'boat' && v.kind !== 'plane' && v.kind !== 'heli' && Math.abs(v.speed) > 9) return;
+    const isPass = mySeatIdx > 0;
+    const maxExitSpd = isPass ? 18 : 9;
+    if (v.kind !== 'boat' && v.kind !== 'plane' && v.kind !== 'heli' && Math.abs(v.speed) > maxExitSpd) {
+      if (isPass) showToast('Slow down slightly to jump out safely!', 1.5);
+      return;
+    }
     const groundAt = world.getGroundHeight(v.root.position.x, v.root.position.z, v.root.position.y);
     if ((v.kind === 'plane' || v.kind === 'heli') && v.root.position.y > groundAt + 2.6) {
       showToast('Land near ground or a building roof before exiting!', 1.8);
       return;
     }
-    if (v.kind === 'heli') {
+    if (!isPass && v.kind === 'heli') {
       v.root.position.y = groundAt;
       v.vy = 0; v.pitch = 0; v.roll = 0; v.speed = 0;
       v.root.rotation.set(0, v.root.rotation.y, 0);
     }
-    const exitTo = findSafeExitPos(v);
-    const hasDoors = v.kind !== 'boat' && !!v.driverDoor;
+    const exitTo = findSafeExitPos(v, mySeatIdx);
+    const door = getDoorForSeat(v, mySeatIdx);
+    const hasDoors = v.kind !== 'boat' && !!door;
     if (hasDoors) {
+      v.activeDoor = door;
       v.openDriver = true;
       play('car_door');
     }
-    if (v.kind === 'boat') v.speed = 0;
-    else if (v.kind !== 'train') v.speed *= 0.2;
+    if (!isPass) {
+      if (v.kind === 'boat') v.speed = 0;
+      else if (v.kind !== 'train') v.speed *= 0.2;
+    }
     player.root.visible = true;
     gun.visible = false;
     setAnim(player, 'Idle');
     vehAnim = {
       mode: 'exit',
       v,
+      seatIdx: mySeatIdx,
       t: 0,
       dur: hasDoors ? 0.55 : 0.35,
-      fromPos: getSeatWorldPos(v),
+      fromPos: getSeatWorldPos(v, mySeatIdx),
       toPos: exitTo,
       doorCloseDelay: hasDoors ? 0.35 : 0,
     };
   } else {
     const [v, d] = nearest();
-    if (!v || d > 7.5) return;
-    if (v.remoteDriver) {
-      showToast(`${v.remoteDriver} is driving this vehicle!`, 1.8);
+    const maxEnterDist = v?.remoteDriver ? 9.5 : 7.5;
+    if (!v || d > maxEnterDist) return;
+    const seatIdx = getFreeSeatIndex(v);
+    if (seatIdx < 0) {
+      showToast(`${v.remoteDriver || 'Vehicle'} is full — no free seats!`, 1.8);
       return;
     }
-    const hadDriver = !!v.aiDriver;
-    v.ai = null; // hijacked!
+    const isPass = seatIdx > 0;
+    const hadDriver = !isPass && !!v.aiDriver;
+    if (!isPass) v.ai = null; // hijacked!
     vel.set(0, 0, 0);
     const onThisBoatDeck = v.kind === 'boat' && getBoatDeckAt(player.root.position.x, player.root.position.z, player.root.position.y)?.boat === v;
-    const hasDoors = v.kind !== 'boat' && !!v.driverDoor;
+    const door = getDoorForSeat(v, seatIdx);
+    const hasDoors = v.kind !== 'boat' && !!door;
     if (hasDoors) {
+      v.activeDoor = door;
       v.openDriver = true;
       play('car_door');
     }
@@ -1422,8 +1829,9 @@ function toggleVehicle() {
     if (hadDriver) {
       ejectAIDriver(v, player.root.position, false);
     }
-    const side = Math.sign(v.seatLat || 1) || 1;
-    const standPos = onThisBoatDeck ? player.root.position.clone() : getDoorStandPos(v, side);
+    const spec = getSeatSpec(v, seatIdx);
+    const side = Math.sign(spec.side || spec.lat || 1) || 1;
+    const standPos = onThisBoatDeck ? player.root.position.clone() : getDoorStandPos(v, side, seatIdx);
     player.root.visible = v.kind !== 'train' && v.kind !== 'plane' && v.half < 8;
     gun.visible = false;
     setAnim(player, 'Walk');
@@ -1431,24 +1839,33 @@ function toggleVehicle() {
       mode: 'enter',
       phase: hasDoors && !onThisBoatDeck ? 'to-door' : 'to-seat',
       v,
+      seatIdx,
+      side,
       t: 0,
-      dur: hadDriver ? 0.48 : (hasDoors && !onThisBoatDeck ? 0.32 : 0.38),
+      dur: hadDriver ? 0.48 : (hasDoors && !onThisBoatDeck ? 0.30 : 0.34),
       fromPos: player.root.position.clone(),
       doorPos: standPos,
-      toPos: getSeatWorldPos(v),
+      toPos: getSeatWorldPos(v, seatIdx),
     };
     if (hadDriver && !v.stolen && v.kind === 'car') {
       v.stolen = true;
       speak('driver_stolen');
+    }
+    if (mp?.status.roomCode) {
+      const vi = vehicles.indexOf(v);
+      if (vi >= 0) mp.sendEvent({ kind: 'veh_event', op: isPass ? 'door_open' : 'hijack', idx: vi, openDriver: v.openDriver });
     }
   }
 }
 
 function updateVehicleAnim(dt) {
   if (!vehAnim) return;
-  const a = vehAnim, v = a.v;
+  const a = vehAnim, v = a.v, seatIdx = a.seatIdx || 0;
   a.t += dt;
   if (a.mode === 'enter') {
+    if (v.remoteDriver) {
+      a.doorPos = getDoorStandPos(v, a.side || 1, seatIdx);
+    }
     if (a.phase === 'to-door') {
       const k = Math.min(1, a.t / a.dur);
       const ease = k * k * (3 - 2 * k);
@@ -1460,30 +1877,44 @@ function updateVehicleAnim(dt) {
       if (k >= 1) {
         a.phase = 'to-seat';
         a.t = 0;
-        a.dur = 0.42;
+        a.dur = 0.38;
         a.fromPos = player.root.position.clone();
         setAnim(player, (v.seatAnim && player.acts[v.seatAnim]) ? v.seatAnim : 'Sit');
       }
     } else {
       const k = Math.min(1, a.t / a.dur);
       const ease = k * k * (3 - 2 * k);
-      const seatNow = getSeatWorldPos(v);
+      const seatNow = getSeatWorldPos(v, seatIdx);
       player.root.position.lerpVectors(a.fromPos, seatNow, ease);
       if (v.isTwoWheel) player.root.position.y += Math.sin(k * Math.PI) * 0.42;
       player.root.rotation.y = turnTo(player.root.rotation.y, v.root.rotation.y, dt * 10);
       player.mixer?.update(dt);
       if (k >= 1) {
+        let finalSeat = seatIdx;
+        if (finalSeat === 0 && v.remoteDriver) finalSeat = getFreeSeatIndex(v);
+        else if (finalSeat > 0 && v.occupants?.[finalSeat] && !v.occupants[finalSeat].isSelf) finalSeat = getFreeSeatIndex(v);
+        if (finalSeat < 0) {
+          v.openDriver = false;
+          player.root.position.copy(findSafeExitPos(v, seatIdx));
+          player.root.visible = gun.visible = true;
+          setAnim(player, 'Idle');
+          vehAnim = null;
+          showToast('That seat was just taken!', 1.8);
+          return;
+        }
         driving = v;
-        v.vy = 0;
+        mySeatIdx = finalSeat;
+        if (mySeatIdx === 0) v.vy = 0;
         yaw = v.root.rotation.y;
         pitch = 0;
         player.root.visible = v.kind !== 'train' && v.kind !== 'plane' && v.half < 8;
-        if (v.driverDoor) {
+        const door = v.activeDoor || getDoorForSeat(v, mySeatIdx);
+        if (door) {
           v.openDriver = false;
           v.doorCloseT = 0;
           play('car_door', 0.45);
         }
-        seatPlayerIn(v, true);
+        seatPlayerIn(v, true, 0, mySeatIdx);
         vehAnim = null;
       }
     }
@@ -1497,6 +1928,7 @@ function updateVehicleAnim(dt) {
     player.mixer?.update(dt);
     if (k >= 1) {
       driving = null;
+      mySeatIdx = 0;
       player.vy = 0;
       vel.set(0, 0, 0);
       player.root.position.y = Math.max(a.toPos.y, getSurfaceHeight(player.root.position.x, player.root.position.z, a.toPos.y + 0.5));
@@ -1504,7 +1936,7 @@ function updateVehicleAnim(dt) {
       player.root.visible = gun.visible = true;
       setAnim(player, 'Idle');
       updateEngineAudio(null);
-      if (v.driverDoor && v.kind !== 'boat') {
+      if ((v.activeDoor || v.driverDoor) && v.kind !== 'boat') {
         v.doorCloseT = a.doorCloseDelay || 0.35;
       }
       vehAnim = null;
@@ -1559,25 +1991,27 @@ function solveTwoBoneIK(upper, lower, end, targetW, poleHintW) {
 
 const _ikTarget = new V(), _ikPole = new V();
 
-function seatPlayerIn(v, instant = false, dt = 0) {
+function seatPlayerIn(v, instant = false, dt = 0, seatIdx = mySeatIdx) {
   const a = v.root.rotation.y, sf = Math.sin(a), cf = Math.cos(a);
-  const lat = v.seatLat || 0;
+  const spec = getSeatSpec(v, seatIdx);
   player.root.rotation.order = 'YXZ';
   player.root.position.set(
-    v.root.position.x + sf * v.seatOffset + cf * lat,
-    v.root.position.y + v.seatHeight,
-    v.root.position.z + cf * v.seatOffset - sf * lat
+    v.root.position.x + sf * spec.off + cf * spec.lat,
+    v.root.position.y + spec.h,
+    v.root.position.z + cf * spec.off - sf * spec.lat
   );
   player.root.rotation.y = a;
   player.root.rotation.z = v.isTwoWheel ? (v.lean || 0) : 0;
   if (player.mixer) {
-    const clip = (v.seatAnim && player.acts[v.seatAnim]) ? v.seatAnim : (player.acts.Driving ? 'Driving' : player.acts.Sit ? 'Sit' : 'Idle');
+    const clip = seatIdx === 0 && v.seatAnim && player.acts[v.seatAnim]
+      ? v.seatAnim
+      : (v.isTwoWheel && player.acts.MotoRide ? 'MotoRide' : (player.acts.Driving ? 'Driving' : player.acts.Sit ? 'Sit' : 'Idle'));
     setAnim(player, clip, instant);
     player.mixer.update(dt);
   }
-  // Exact 2-bone IK locking hands to live handlebar grips & feet to rotating pedals / footboards
+  // Exact 2-bone IK locking driver hands to live handlebar grips & feet to rotating pedals / footboards
   const b = player.bones;
-  if (b && v.isTwoWheel) {
+  if (b && v.isTwoWheel && seatIdx === 0) {
     v.root.updateMatrixWorld(true);
     player.root.updateMatrixWorld(true);
     if (v.gripL) {
@@ -1605,7 +2039,14 @@ function seatPlayerIn(v, instant = false, dt = 0) {
 
 function toggleDoors() {
   const [n, d] = nearest(), v = driving || (d <= 7.5 ? n : null);
-  if (v && v.doors?.length) { v.open = !v.open; play('car_door'); }
+  if (v && v.doors?.length) {
+    v.open = !v.open;
+    play('car_door');
+    if (mp?.status.roomCode) {
+      const vi = vehicles.indexOf(v);
+      if (vi >= 0) mp.sendEvent({ kind: 'veh_event', op: 'doors', idx: vi, open: v.open });
+    }
+  }
 }
 
 /* Helpers */
@@ -1775,8 +2216,11 @@ function updatePlayer(dt) {
   else if (pSpeed > 0.25) r.rotation.y = turnTo(r.rotation.y, Math.atan2(vel.x, vel.z), dt * 12);
   else if (!freeCam) r.rotation.y = turnTo(r.rotation.y, yaw, dt * 8);
 
+  const airborne = !inWater && p.y > ground + 0.32;
   if (inWater) {
     setAnim(player, pSpeed > 0.25 ? (player.acts.Swim ? 'Swim' : 'Run') : (player.acts.SwimIdle ? 'SwimIdle' : 'Idle'));
+  } else if (airborne && player.acts.Jump) {
+    setAnim(player, 'Jump');
   } else {
     setAnim(player, pSpeed > 4.5 ? 'Run' : pSpeed > 0.3 ? 'Walk' : 'Idle');
   }
@@ -1795,94 +2239,114 @@ function updatePlayer(dt) {
   gun.translateZ(-gunKick * 0.1);
 }
 
-/* Shooting & Bullet Physics */
+/* Shooting & Bullet Physics (30 Weapons + Melee + Realistic Weapon Sounds) */
 function shoot() {
-  cool = 0.22;
-  gunKick = 1;
-  camKick = 0.035;
-  play('gunshot', 0.5);
+  const wep = getEquippedWeapon();
+  cool = wep.cool;
+  gunKick = wep.melee ? 1.3 : 1.0;
+  camKick = wep.melee ? 0.015 : (wep.dmg >= 70 ? 0.06 : 0.035);
+  play(wep.snd || 'gunshot', 0.55, null, false);
   const ray = new THREE.Raycaster();
-  ray.setFromCamera({ x: 0, y: 0 }, camera);
-  const o = ray.ray.origin, dir = ray.ray.direction, hit = new V();
-  let best = 140, point = null, sound = null, victim = null, hitVeh = null, hitProp = null, hitRemoteId = null;
-  const skip = o.distanceTo(player.root.position);
-  const test = (pt, snd, n, v, dp, rpId = null) => {
-    const d = o.distanceTo(pt);
-    if (d < best && d > skip * 0.8) { best = d; point = pt.clone(); sound = snd; victim = n; hitVeh = v; hitProp = dp; hitRemoteId = rpId; }
-  };
+  const pellets = wep.pellets || 1;
+  let anyPoint = null, anySound = wep.snd || 'hit_wall', anyHitId = null, anyHitVehIdx = -1;
 
-  for (const b of world.staticColliders) {
-    const box = new THREE.Box3(new V(b.cx - b.hx, b.minY, b.cz - b.hz), new V(b.cx + b.hx, b.maxY, b.cz + b.hz));
-    if (ray.ray.intersectBox(box, hit)) test(hit, b.sound || 'hit_wall');
-  }
-  for (const dp of world.dynProps) {
-    if (ray.ray.intersectSphere(new THREE.Sphere(dp.pos, dp.radius * 1.1), hit)) test(hit, dp.sound, null, null, dp);
-  }
-  for (const v of vehicles) {
-    if (v.dead > 0) continue;
-    const i = ray.intersectObject(v.root, true)[0];
-    if (i) test(i.point, v.kind === 'boat' ? 'hit_wood' : 'hit_car', null, v);
-  }
-  for (const [id, rp] of remotePlayers) {
-    if (!rp.ch?.root?.visible) continue;
-    const c = rp.ch.root.position;
-    for (const y of [0.45, 0.95, 1.45]) {
-      if (ray.ray.intersectSphere(new THREE.Sphere(new V(c.x, c.y + y, c.z), 0.38), hit)) test(hit, 'hit_person', null, null, null, id);
+  for (let pi = 0; pi < pellets; pi++) {
+    const sx = (Math.random() - 0.5) * (wep.spread || 0);
+    const sy = (Math.random() - 0.5) * (wep.spread || 0);
+    ray.setFromCamera({ x: sx, y: sy }, camera);
+    const o = ray.ray.origin, dir = ray.ray.direction, hit = new V();
+    let best = wep.range || 140, point = null, sound = null, victim = null, hitVeh = null, hitProp = null, hitRemoteId = null;
+    const skip = wep.melee ? 0.4 : o.distanceTo(player.root.position);
+    const test = (pt, snd, n, v, dp, rpId = null) => {
+      const d = o.distanceTo(pt);
+      if (d < best && d > skip * 0.8) { best = d; point = pt.clone(); sound = snd; victim = n; hitVeh = v; hitProp = dp; hitRemoteId = rpId; }
+    };
+
+    for (const b of world.staticColliders) {
+      const box = new THREE.Box3(new V(b.cx - b.hx, b.minY, b.cz - b.hz), new V(b.cx + b.hx, b.maxY, b.cz + b.hz));
+      if (ray.ray.intersectBox(box, hit)) test(hit, b.sound || 'hit_wall');
     }
-  }
-  for (const n of npcs) {
-    if (n.dead) continue;
-    const c = n.root.position;
-    for (const y of [0.4, 0.9, 1.45]) {
-      if (ray.ray.intersectSphere(new THREE.Sphere(new V(c.x, c.y + y, c.z), 0.35), hit)) test(hit, 'hit_person', n);
+    for (const dp of world.dynProps) {
+      if (ray.ray.intersectSphere(new THREE.Sphere(dp.pos, dp.radius * 1.1), hit)) test(hit, dp.sound, null, null, dp);
     }
-  }
-  const g = ray.intersectObjects(world.groundMeshes, false)[0];
-  if (g) test(g.point, 'hit_wall');
-  if (!point) return;
-
-  if (mp?.status.roomCode) {
-    mp.sendShoot({
-      ox: +gun.position.x.toFixed(2), oy: +gun.position.y.toFixed(2), oz: +gun.position.z.toFixed(2),
-      hx: +point.x.toFixed(2), hy: +point.y.toFixed(2), hz: +point.z.toFixed(2),
-      hitId: hitRemoteId, dmg: hitRemoteId ? 22 : 0,
-    });
-  }
-
-  play(sound, 0.7, point);
-  if (victim) {
-    knockNPC(victim, o, 5);
-  } else {
-    // Gunshots near NPCs make them panic & cry out!
+    for (const v of vehicles) {
+      if (v.dead > 0) continue;
+      const i = ray.intersectObject(v.root, true)[0];
+      if (i) test(i.point, v.kind === 'boat' ? 'hit_wood' : 'hit_car', null, v);
+    }
+    for (const [id, rp] of remotePlayers) {
+      if (!rp.ch?.root?.visible) continue;
+      const c = rp.ch.root.position;
+      for (const y of [0.45, 0.95, 1.45]) {
+        if (ray.ray.intersectSphere(new THREE.Sphere(new V(c.x, c.y + y, c.z), 0.38), hit)) test(hit, 'hit_person', null, null, null, id);
+      }
+    }
     for (const n of npcs) {
-      if (!n.dead && !n.bail && n.root.position.distanceTo(player.root.position) < 16) {
-        n.fleeT = 4.5;
-        speak(n.isFemale ? 'female_rob' : 'male_rob');
-        break;
+      if (n.dead) continue;
+      const c = n.root.position;
+      for (const y of [0.4, 0.9, 1.45]) {
+        if (ray.ray.intersectSphere(new THREE.Sphere(new V(c.x, c.y + y, c.z), 0.35), hit)) test(hit, 'hit_person', n);
+      }
+    }
+    const g = ray.intersectObjects(world.groundMeshes, false)[0];
+    if (g) test(g.point, 'hit_wall');
+    if (!point) continue;
+
+    anyPoint = point;
+    anySound = sound;
+    if (hitRemoteId) anyHitId = hitRemoteId;
+    if (hitVeh) anyHitVehIdx = vehicles.indexOf(hitVeh);
+
+    if (pi === 0) play(sound, 0.55, point, false);
+    if (victim) {
+      knockNPC(victim, o, wep.melee ? 7 : Math.min(14, 4 + wep.dmg * 0.08));
+    }
+    if (hitProp) {
+      hitProp.vel.addScaledVector(dir, 9);
+      hitProp.vel.y += 3.2;
+      hitProp.angVel.set((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10);
+    }
+    if (hitVeh && !hitVeh.exploded) {
+      hitVeh.hp -= Math.max(10, Math.round(wep.dmg * 0.65));
+      hitVeh.kvx += dir.x * 2.5;
+      hitVeh.kvz += dir.z * 2.5;
+      spawnParticle(point, 0xffaa33, 0.14, 2, 0.35, 3);
+      if (hitVeh.hp < 65 && hitVeh.aiDriver) {
+        ejectAIDriver(hitVeh, o, true);
+        speak('driver_crash');
+      }
+      if (hitVeh.hp <= 0) triggerExplosion(hitVeh, true);
+    }
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.08, 5, 4), new THREE.MeshBasicMaterial({ color: victim ? 0xaa1111 : 0xffcc55 }));
+    m.position.copy(point);
+    scene.add(m);
+    impacts.push({ m, t: 1.2 });
+  }
+
+  if (!wep.melee) {
+    // Firing a gun right next to a police officer triggers a 1-star wanted response!
+    const pPos = player.root.position;
+    if (wanted === 0 && npcs.some(n => n.isPolice && !n.dead && n.root.position.distanceTo(pPos) < 22)) {
+      addCrime(1, 'Shots Fired Near Police');
+    } else if (anyPoint) {
+      for (const n of npcs) {
+        if (!n.dead && !n.bail && n.root.position.distanceTo(pPos) < 16) {
+          n.fleeT = 4.5;
+          speak(n.isFemale ? 'female_rob' : 'male_rob');
+          break;
+        }
       }
     }
   }
-  if (hitProp) {
-    hitProp.vel.addScaledVector(dir, 9);
-    hitProp.vel.y += 3.2;
-    hitProp.angVel.set((Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10);
+  if (mp?.status.roomCode && anyPoint) {
+    mp.sendShoot({
+      ox: +gun.position.x.toFixed(2), oy: +gun.position.y.toFixed(2), oz: +gun.position.z.toFixed(2),
+      hx: +anyPoint.x.toFixed(2), hy: +anyPoint.y.toFixed(2), hz: +anyPoint.z.toFixed(2),
+      snd: wep.snd || anySound,
+      hitVehIdx: anyHitVehIdx,
+      hitId: anyHitId, dmg: anyHitId ? Math.min(45, Math.max(15, Math.round(wep.dmg * 0.7))) : 0,
+    });
   }
-  if (hitVeh && !hitVeh.exploded) {
-    hitVeh.hp -= 16;
-    hitVeh.kvx += dir.x * 2.5;
-    hitVeh.kvz += dir.z * 2.5;
-    spawnParticle(point, 0xffaa33, 0.14, 2, 0.35, 3);
-    if (hitVeh.hp < 65 && hitVeh.aiDriver) {
-      ejectAIDriver(hitVeh, o, true);
-      speak('driver_crash');
-    }
-    if (hitVeh.hp <= 0) triggerExplosion(hitVeh, true);
-  }
-
-  const m = new THREE.Mesh(new THREE.SphereGeometry(0.08, 5, 4), new THREE.MeshBasicMaterial({ color: victim ? 0xaa1111 : 0xffcc55 }));
-  m.position.copy(point);
-  scene.add(m);
-  impacts.push({ m, t: 1.2 });
 }
 
 const _upVec = new V(), _tipAxis = new V(), _tipQ = new THREE.Quaternion();
@@ -2151,10 +2615,11 @@ function updateVehicles(dt, now) {
 
     if (v.doorCloseT > 0 && (v.doorCloseT -= dt) <= 0) {
       v.openDriver = false;
+      v.activeDoor = v.driverDoor;
       play('car_door', 0.4);
     }
     for (const d of v.doors) {
-      const shouldOpen = v.open || (v.openDriver && d === v.driverDoor);
+      const shouldOpen = v.open || (v.openDriver && d === (v.activeDoor || v.driverDoor));
       if (d.node) {
         d.node.position.z = THREE.MathUtils.lerp(d.node.position.z, d.baseZ + (shouldOpen ? d.slideZ : 0), Math.min(1, dt * 8));
       } else {
@@ -2162,12 +2627,12 @@ function updateVehicles(dt, now) {
       }
     }
     if (v.kind === 'heli') {
-      const targetRpm = v === driving ? 18 : 0;
-      v.rotorSpeed = THREE.MathUtils.lerp(v.rotorSpeed || 0, targetRpm, Math.min(1, dt * (v === driving ? 2.2 : 0.9)));
+      const targetRpm = (v === driving || v.remoteDriver) ? 18 : 0;
+      v.rotorSpeed = THREE.MathUtils.lerp(v.rotorSpeed || 0, targetRpm, Math.min(1, dt * (targetRpm > 0 ? 2.2 : 0.9)));
       if (v.rotorMain) v.rotorMain.rotation.y += v.rotorSpeed * dt;
       if (v.rotorTail) v.rotorTail.rotation.x += v.rotorSpeed * 3.0 * dt;
     }
-    if (v.aiDriver) v.aiDriver.root.visible = v !== driving;
+    if (v.aiDriver) v.aiDriver.root.visible = v !== driving && !v.remoteDriver;
 
     // Damage smoke when HP < 45
     if (v.hp < 45 && Math.random() < dt * 7) {
@@ -2182,7 +2647,7 @@ function updateVehicles(dt, now) {
 
     // Two-wheeler kickstand & rest-lean physics (stand ON when parked, stand OFF when riding)
     if (v.isTwoWheel) {
-      const ridden = v === driving;
+      const ridden = v === driving || !!v.remoteDriver;
       const moveLean = Math.abs(v.speed) > 0.5 ? -v.steerAngle * 0.22 * Math.min(1, Math.abs(v.speed) / 6) : 0;
       const targetLean = ridden ? moveLean : 0.09;
       v.lean = THREE.MathUtils.lerp(v.lean, targetLean, Math.min(1, dt * 9));
@@ -2216,16 +2681,38 @@ function updateVehicles(dt, now) {
       }
     }
 
-    // Flashing police lightbar while patrolling
+    // Flashing police lightbar while patrolling or pursuing wanted player
     if (v.lightbar) {
-      const on = !!v.ai && v !== driving;
+      const on = (!!v.ai || wanted > 0) && v !== driving;
       const flip = Math.sin(now * 10 + v.phase) > 0;
       v.lightbar.redL.visible = on && flip;
       v.lightbar.blueL.visible = on && !flip;
+      if (v.ai?.isPolice && wanted > 0 && v !== driving && !v.remoteDriver) {
+        const dp = v.root.position.distanceTo(player.root.position);
+        if (dp < 65 && (sirenCool -= dt) <= 0) {
+          sirenCool = 4.2;
+          play('sfx_siren', 0.38, v.root.position, false);
+        }
+      }
     }
 
-    // Ambient AI traffic cars (skipped if currently occupied/driven by a multiplayer friend)
-    if (v.ai && v !== driving && !v.remoteDriver) {
+    // Ambient AI traffic cars (simulated by Host/solo; smooth-synced on Non-Host peers!)
+    const isGuest = mp?.status.roomCode && !mp.status.isHost;
+    if (isGuest && v.aiTarget && v !== driving && !v.remoteDriver) {
+      if (!cfg.traffic) { v.root.visible = false; continue; }
+      v.root.visible = true;
+      if (v.aiDriver) {
+        v.aiDriver.root.visible = true;
+        v.aiDriver.mixer?.update(dt);
+      }
+      const kAi = Math.min(1, dt * 10);
+      v.root.position.x = THREE.MathUtils.lerp(v.root.position.x, v.aiTarget.x, kAi);
+      v.root.position.z = THREE.MathUtils.lerp(v.root.position.z, v.aiTarget.z, kAi);
+      const gy = world.getGroundHeight(v.root.position.x, v.root.position.z);
+      v.root.position.y = THREE.MathUtils.lerp(v.root.position.y, gy, Math.min(1, dt * 16));
+      v.root.rotation.y = turnTo(v.root.rotation.y, v.aiTarget.ry, kAi);
+      v.speed = v.aiTarget.spd || 0;
+    } else if (!isGuest && v.ai && v !== driving && !v.remoteDriver) {
       if (!cfg.traffic) { v.root.visible = false; continue; }
       v.root.visible = true;
       if (v.aiDriver?.mixer) v.aiDriver.mixer.update(dt);
@@ -2355,7 +2842,7 @@ function updateVehicles(dt, now) {
     }
 
     // Knockback sliding physics for bumped/parked vehicles
-    if (v !== driving && (Math.abs(v.kvx) > 0.05 || Math.abs(v.kvz) > 0.05 || Math.abs(v.angVel) > 0.01)) {
+    if (v !== driving && !v.remoteDriver && (Math.abs(v.kvx) > 0.05 || Math.abs(v.kvz) > 0.05 || Math.abs(v.angVel) > 0.01)) {
       const nx = v.root.position.x + v.kvx * dt;
       const nz = v.root.position.z + v.kvz * dt;
       const na = v.root.rotation.y + v.angVel * dt;
@@ -2378,6 +2865,7 @@ function updateVehicles(dt, now) {
   const v = driving;
   if (!v || v.kind === 'train') return;
   updateEngineAudio(v);
+  if (mySeatIdx > 0) return;
 
   const gas = axis2('KeyW', 'ArrowUp', 'KeyS', 'ArrowDown'), steer = axis2('KeyA', 'ArrowLeft', 'KeyD', 'ArrowRight'), brake = keys.Space;
   if (gas) v.speed += gas * (gas * v.speed < 0 ? 22 : (v.kind === 'plane' || v.kind === 'heli' ? 14 : 11)) * dt;
@@ -2541,19 +3029,36 @@ function updateVehicles(dt, now) {
   }
 }
 
-/* Closed-Loop Trains (Autonomous + Drivable + Heavy Momentum) */
+/* Closed-Loop Trains (Autonomous on Host + Synced across all roommates) */
 function updateTrains(dt) {
   const sp = world.trackSpline;
-  for (const tr of trains) {
-    // Smooth autonomous schedule with brief station stops near Central (6, -104) and Desert (-248, -8)
+  const isGuest = mp?.status.roomCode && !mp.status.isHost;
+  for (let trIdx = 0; trIdx < trains.length; trIdx++) {
+    const tr = trains[trIdx];
     const curPos = sp.sample(tr.s);
     if (tr.hornCool > 0) tr.hornCool -= dt;
+    let remoteTrainDriver = null;
+    for (const rp of remotePlayers.values()) {
+      if (rp.trainIdx === trIdx) { remoteTrainDriver = rp; break; }
+    }
     if (driving === tr) {
       updateEngineAudio(tr);
       const gas = axis('KeyW', 'KeyS'), brake = keys.Space;
       if (gas) tr.speed += gas * 10 * dt;
       tr.speed *= Math.exp(-(brake ? 2.5 : gas ? 0.08 : 0.35) * dt);
       tr.speed = THREE.MathUtils.clamp(tr.speed, -10, tr.max * (keys.ShiftLeft ? 1.25 : 1));
+    } else if (remoteTrainDriver) {
+      tr.speed = remoteTrainDriver.trSpd || 0;
+      let ds = remoteTrainDriver.trS - tr.s;
+      if (ds > sp.totalLength * 0.5) ds -= sp.totalLength;
+      if (ds < -sp.totalLength * 0.5) ds += sp.totalLength;
+      tr.s = (tr.s + ds * Math.min(1, dt * 10) + sp.totalLength) % sp.totalLength;
+    } else if (isGuest && typeof tr.netS === 'number') {
+      tr.speed = tr.netSpd ?? tr.speed;
+      let ds = tr.netS - tr.s;
+      if (ds > sp.totalLength * 0.5) ds -= sp.totalLength;
+      if (ds < -sp.totalLength * 0.5) ds += sp.totalLength;
+      tr.s = (tr.s + ds * Math.min(1, dt * 8) + sp.totalLength) % sp.totalLength;
     } else {
       const st = TRAIN_STATIONS.find(s => Math.hypot(curPos.x - s.x, curPos.z - s.z) < 4.0);
       if (tr.stopCool > 0) tr.stopCool -= dt;
@@ -2571,7 +3076,6 @@ function updateTrains(dt) {
           tr.waitT = 4.0;
           tr.open = true;
           play('horn', 0.3, tr.root.position);
-          // Drop off a passenger onto the platform
           const drop = npcs.find(n => !n.dead && !n.bail && n.root.position.distanceTo(tr.root.position) > 65);
           if (drop) {
             const px = st.platX ?? st.x;
@@ -2583,7 +3087,6 @@ function updateTrains(dt) {
         }
         tr.speed = THREE.MathUtils.lerp(tr.speed, tr.cruise, Math.min(1, dt * 2.5));
       }
-      // Subtle horn at level crossings when near player
       const nearCrossing = (Math.abs(curPos.x - (-12)) < 6 || Math.abs(curPos.x - 80) < 6);
       if (nearCrossing && tr.hornCool <= 0 && curPos && player.root.position.distanceTo(tr.root.position) < 55) {
         play('horn', 0.28, tr.root.position);
@@ -2595,7 +3098,9 @@ function updateTrains(dt) {
       for (const wh of car.wheels) wh.node.rotation.x += (tr.speed * dt) / wh.radius;
     }
 
-    tr.s = (tr.s + tr.speed * dt + sp.totalLength) % sp.totalLength;
+    if (!remoteTrainDriver && !(isGuest && typeof tr.netS === 'number' && driving !== tr)) {
+      tr.s = (tr.s + tr.speed * dt + sp.totalLength) % sp.totalLength;
+    }
     for (const car of tr.cars) {
       const pose = sp.sample(tr.s + car.offset);
       car.root.position.set(pose.x, pose.y, pose.z);
@@ -2667,10 +3172,15 @@ function updateTrains(dt) {
   }
 }
 
-/* NPCs Update */
+/* NPCs Update (Authoritative on Host/solo; synced on roommates + GTA Police Pursuit/Shoot/Arrest) */
 function updateNPCs(dt) {
+  const isGuest = mp?.status.roomCode && !mp.status.isHost;
+  if (crimeDecayT > 0 && (crimeDecayT -= dt) <= 0) crimeCount = 0;
+
+  let copNearLocal = false;
   for (const n of npcs) {
     if (n.voiceCool > 0) n.voiceCool -= dt;
+    if (n.shootCool > 0) n.shootCool -= dt;
     const r = n.root, p = r.position;
     if (n.dead) {
       if (Math.abs(n.kvx) > 0.05 || Math.abs(n.kvz) > 0.05 || n.vy !== 0) {
@@ -2684,12 +3194,11 @@ function updateNPCs(dt) {
       if ((n.dead -= dt) <= 0) {
         n.dead = 0; n.kvx = n.kvz = n.vy = 0;
         r.rotation.x = 0;
-        p.set(n.home.x, world.getGroundHeight(n.home.x, n.home.z), n.home.z);
+        if (!isGuest) p.set(n.home.x, world.getGroundHeight(n.home.x, n.home.z), n.home.z);
         n.target = null;
       }
       continue;
     }
-    // Smooth bail-out step when ejected from a hijacked or damaged car
     if (n.bail) {
       r.visible = true;
       n.bail.t += dt;
@@ -2699,6 +3208,62 @@ function updateNPCs(dt) {
       setAnim(n, 'Walk');
       n.mixer?.update(dt);
       if (k >= 1) n.bail = null;
+      continue;
+    }
+
+    // Police pursue & shoot ONLY players who have wanted > 0 (peaceful players are never disturbed)
+    if (n.isPolice && wanted > 0 && player) {
+      const pPos = player.root.position;
+      const dp = p.distanceTo(pPos);
+      if (dp < 60 && Math.abs(pPos.y - p.y) < 8) {
+        copNearLocal = copNearLocal || dp < 36;
+        r.visible = true;
+        const dx = pPos.x - p.x, dz = pPos.z - p.z;
+        r.rotation.y = turnTo(r.rotation.y, Math.atan2(dx, dz), dt * 10);
+        if (dp > 2.2) {
+          const spd = 4.6;
+          const sx = (dx / dp) * spd * dt, sz = (dz / dp) * spd * dt;
+          if (!checkCollision(p.x + sx * 4, p.z + sz * 4, 0.45, null, p.y)) {
+            p.x += sx; p.z += sz;
+            p.y = world.getGroundHeight(p.x, p.z);
+          }
+          setAnim(n, 'Run');
+        } else {
+          setAnim(n, 'Idle');
+        }
+        const canBust = !driving || (Math.abs(driving.speed) < 2.2 && driving.kind !== 'heli' && driving.kind !== 'plane');
+        if (dp < 2.6 && canBust) {
+          bustProg += dt * 1.1;
+          if (bustProg >= 1.4) { arrestPlayer(); return; }
+        } else if (dp < 26 && (!n.shootCool || n.shootCool <= 0)) {
+          n.shootCool = Math.max(0.75, 1.8 - wanted * 0.2);
+          play('sfx_pistol', 0.42, p, false);
+          spawnParticle(p.clone().add(new V(0, 1.35, 0)), 0xffd050, 0.12, 1.5, 0.18, 2);
+          if (!checkStaticCollision((p.x + pPos.x) * 0.5, (p.z + pPos.z) * 0.5, 0.2, p.y + 0.8, p.y + 1.5)) {
+            damagePlayer(8 + wanted * 2, 'Police');
+          }
+        }
+        n.mixer?.update(dt);
+        continue;
+      }
+    }
+
+    if (isGuest && n.netTarget) {
+      const nt = n.netTarget;
+      const kNp = Math.min(1, dt * 10);
+      p.x = THREE.MathUtils.lerp(p.x, nt.x, kNp);
+      p.z = THREE.MathUtils.lerp(p.z, nt.z, kNp);
+      p.y = THREE.MathUtils.lerp(p.y, nt.y ?? world.getGroundHeight(p.x, p.z), kNp);
+      r.rotation.y = turnTo(r.rotation.y, nt.ry, kNp);
+      if (nt.ac === 3) {
+        r.rotation.x = -Math.PI / 2;
+      } else {
+        r.rotation.x = 0;
+        const clip = nt.ac === 2 ? 'Run' : nt.ac === 1 ? 'Walk' : 'Idle';
+        setAnim(n, clip);
+      }
+      r.visible = p.distanceToSquared(camera.position) <= 130 * 130;
+      if (r.visible && nt.ac !== 3) n.mixer?.update(dt);
       continue;
     }
     if (p.distanceToSquared(camera.position) > 130 * 130) { r.visible = false; continue; }
@@ -2730,6 +3295,19 @@ function updateNPCs(dt) {
       }
     }
     n.mixer?.update(dt);
+  }
+  if (wanted > 0) {
+    if (!copNearLocal) {
+      bustProg = Math.max(0, bustProg - dt);
+      if ((wantedTimer -= dt) <= 0) {
+        wanted = 0;
+        bustProg = 0;
+        updateEconomyHUD();
+        showToast('⭐ Wanted Level Cleared!', 2.0);
+      }
+    } else {
+      wantedTimer = Math.max(wantedTimer, 12);
+    }
   }
 }
 
@@ -2864,11 +3442,18 @@ function drawMinimap(p) {
     mmCtx.fillRect(mx(tr.root.position.x) - 2.5, mz(tr.root.position.z) - 2.5, 5, 5);
   }
 
-  // Hospital (red H) & Police Station (blue P) markers
+  // Hospital (red H), Police Station (blue P) & Gun Shop (amber G) markers
   mmCtx.fillStyle = '#dd2222';
   mmCtx.fillRect(mx(30) - 3.5, mz(130) - 3.5, 7, 7);
   mmCtx.fillStyle = '#2277ff';
   mmCtx.fillRect(mx(76) - 3.5, mz(130) - 3.5, 7, 7);
+  mmCtx.fillStyle = '#ffaa11';
+  mmCtx.fillRect(mx(-180) - 4, mz(62) - 4, 8, 8);
+  mmCtx.fillStyle = '#102436';
+  mmCtx.font = 'bold 8px sans-serif';
+  mmCtx.textAlign = 'center';
+  mmCtx.textBaseline = 'middle';
+  mmCtx.fillText('G', mx(-180), mz(62));
 
   // Multiplayer remote friend dots
   for (const rp of remotePlayers.values()) {
@@ -2907,6 +3492,7 @@ function addChatLine(sender, text, sys = false) {
 
 function buildLocalNetState() {
   const v = driving;
+  const isTr = v?.kind === 'train';
   const p = player.root.position;
   return {
     x: +p.x.toFixed(2),
@@ -2914,17 +3500,79 @@ function buildLocalNetState() {
     z: +p.z.toFixed(2),
     ry: +(v ? v.root.rotation.y : player.root.rotation.y).toFixed(3),
     anim: player.curName || 'Idle',
+    wep: equippedWeaponId,
+    wanted,
     inWater: !!inWater,
     hp: Math.round(player.hp),
     zone: $('zone')?.textContent || 'FreeCity',
-    drivingIdx: v ? vehicles.indexOf(v) : -1,
-    vx: v ? +v.root.position.x.toFixed(2) : 0,
-    vy: v ? +v.root.position.y.toFixed(2) : 0,
-    vz: v ? +v.root.position.z.toFixed(2) : 0,
-    vpitch: v ? +(v.root.rotation.x || 0).toFixed(3) : 0,
-    vroll: v ? +(v.root.rotation.z || 0).toFixed(3) : 0,
-    vspeed: v ? +(v.speed || 0).toFixed(2) : 0,
+    drivingIdx: (v && !isTr) ? vehicles.indexOf(v) : -1,
+    seatIdx: (v && !isTr) ? mySeatIdx : -1,
+    trainIdx: isTr ? trains.indexOf(v) : -1,
+    trS: isTr ? +v.s.toFixed(2) : 0,
+    trSpd: isTr ? +v.speed.toFixed(2) : 0,
+    vx: (v && !isTr) ? +v.root.position.x.toFixed(2) : 0,
+    vy: (v && !isTr) ? +v.root.position.y.toFixed(2) : 0,
+    vz: (v && !isTr) ? +v.root.position.z.toFixed(2) : 0,
+    vpitch: (v && !isTr) ? +(v.root.rotation.x || 0).toFixed(3) : 0,
+    vroll: (v && !isTr) ? +(v.root.rotation.z || 0).toFixed(3) : 0,
+    vspeed: (v && !isTr) ? +(v.speed || 0).toFixed(2) : 0,
   };
+}
+
+function buildWorldState() {
+  const tr = trains.map(t => [+t.s.toFixed(2), +t.speed.toFixed(2), t.waitT > 0 ? 1 : 0]);
+  const av = [];
+  for (let i = 0; i < vehicles.length; i++) {
+    const v = vehicles[i];
+    if (!v.ai || v.dead > 0 || v === driving || v.remoteDriver) continue;
+    av.push([i, +v.root.position.x.toFixed(2), +v.root.position.z.toFixed(2), +v.root.rotation.y.toFixed(3), +v.speed.toFixed(2), v.ai.idx]);
+  }
+  const np = [];
+  for (let i = 0; i < npcs.length; i++) {
+    const n = npcs[i];
+    const ac = n.dead > 0 ? 3 : n.curName === 'Run' ? 2 : n.curName === 'Walk' ? 1 : 0;
+    np.push([i, +n.root.position.x.toFixed(2), +n.root.position.z.toFixed(2), +n.root.rotation.y.toFixed(3), ac, +n.dead.toFixed(1), +n.root.position.y.toFixed(2)]);
+  }
+  return { tr, av, np };
+}
+
+function applyWorldState(w) {
+  if (!w) return;
+  if (Array.isArray(w.tr)) {
+    for (let i = 0; i < w.tr.length && i < trains.length; i++) {
+      const [s, spd, wait] = w.tr[i];
+      trains[i].netS = s;
+      trains[i].netSpd = spd;
+      trains[i].open = !!wait;
+    }
+  }
+  if (Array.isArray(w.av)) {
+    for (const row of w.av) {
+      const [idx, x, z, ry, spd, aiIdx] = row;
+      const v = vehicles[idx];
+      if (!v || v === driving || v.remoteDriver) continue;
+      v.aiTarget = { x, z, ry, spd, aiIdx };
+    }
+  }
+  if (Array.isArray(w.np)) {
+    for (const row of w.np) {
+      const [idx, x, z, ry, ac, dead, y] = row;
+      const n = npcs[idx];
+      if (!n) continue;
+      n.netTarget = { x, z, ry, ac, dead, y };
+      if (dead > 0 && !n.dead) n.dead = dead;
+    }
+  }
+}
+
+function attachRemoteGun(ch, weaponId = 'ThirdPersonM9') {
+  if (ch.gun) ch.gun.removeFromParent();
+  const built = makeGunMesh(weaponId);
+  scene.add(built.grp);
+  ch.gun = built.grp;
+  ch.flash = built.fl;
+  ch.wepId = weaponId;
+  ch.hand = ch.model?.getObjectByName('RightHand') || null;
 }
 
 function spawnOrUpdateRemotePlayer(info) {
@@ -2934,6 +3582,7 @@ function spawnOrUpdateRemotePlayer(info) {
     const ch = makeCharacter(charBank[info.avatar?.face] || charBank.teen, info.avatar || CUSTOM_DEFAULTS);
     const nameplate = makeNameplateSprite(info.name || 'Friend', '#33d0ff');
     ch.root.add(nameplate);
+    attachRemoteGun(ch);
     rp = {
       id: info.id,
       name: info.name || 'Friend',
@@ -2944,6 +3593,11 @@ function spawnOrUpdateRemotePlayer(info) {
       targetYaw: 0,
       anim: 'Idle',
       drivingIdx: -1,
+      seatIdx: -1,
+      trainIdx: -1,
+      trS: 0,
+      trSpd: 0,
+      shootT: 0,
       vTargetPos: new V(),
       vTargetRot: new V(),
       vSpeed: 0,
@@ -2959,12 +3613,14 @@ function spawnOrUpdateRemotePlayer(info) {
     rp.avatar = info.avatar;
     const pos = rp.ch.root.position.clone();
     const ry = rp.ch.root.rotation.y;
+    rp.ch.gun?.removeFromParent();
     rp.ch.root.removeFromParent();
     rp.ch = makeCharacter(charBank[info.avatar.face] || charBank.teen, info.avatar);
     rp.ch.root.position.copy(pos);
     rp.ch.root.rotation.y = ry;
     rp.nameplate = makeNameplateSprite(rp.name, info.id === mp?.status.hostId ? '#ffd21f' : '#33d0ff');
     rp.ch.root.add(rp.nameplate);
+    attachRemoteGun(rp.ch);
   }
   if (info.state) applyRemoteState(rp, info.state);
 }
@@ -2974,9 +3630,15 @@ function applyRemoteState(rp, st) {
   rp.targetPos.set(st.x || 0, st.y || 0, st.z || 0);
   rp.targetYaw = st.ry || 0;
   rp.anim = st.anim || 'Idle';
+  if (st.wep && rp.ch && rp.ch.wepId !== st.wep) attachRemoteGun(rp.ch, st.wep);
+  rp.wanted = st.wanted || 0;
   rp.inWater = !!st.inWater;
   rp.zone = st.zone || 'FreeCity';
   rp.drivingIdx = typeof st.drivingIdx === 'number' ? st.drivingIdx : -1;
+  rp.seatIdx = rp.drivingIdx >= 0 ? (typeof st.seatIdx === 'number' ? st.seatIdx : 0) : -1;
+  rp.trainIdx = typeof st.trainIdx === 'number' ? st.trainIdx : -1;
+  rp.trS = st.trS || 0;
+  rp.trSpd = st.trSpd || 0;
   if (rp.drivingIdx >= 0) {
     rp.vTargetPos.set(st.vx || 0, st.vy || 0, st.vz || 0);
     rp.vTargetRot.set(st.vpitch || 0, st.ry || 0, st.vroll || 0);
@@ -2990,45 +3652,69 @@ function removeRemotePlayer(id) {
   if (rp.drivingIdx >= 0 && vehicles[rp.drivingIdx]) {
     if (vehicles[rp.drivingIdx].remoteDriver === rp.name) vehicles[rp.drivingIdx].remoteDriver = null;
   }
+  rp.ch?.gun?.removeFromParent();
   rp.ch?.root?.removeFromParent();
   remotePlayers.delete(id);
 }
 
 function updateRemotePlayers(dt) {
-  for (const v of vehicles) v.remoteDriver = null;
+  for (const v of vehicles) {
+    v.remoteDriver = null;
+    v.occupants = {};
+  }
+  if (driving && vehicles.includes(driving)) {
+    driving.occupants[mySeatIdx] = { id: mp?.status.selfId || 'self', name: customProfile.name || 'You', isSelf: true };
+  }
+  const k = Math.min(1, dt * 14);
+  // Pass 1: update vehicle transforms driven by remote drivers + on-foot remote players
   for (const rp of remotePlayers.values()) {
-    const k = Math.min(1, dt * 14);
-    if (rp.drivingIdx >= 0 && vehicles[rp.drivingIdx] && vehicles[rp.drivingIdx] !== driving) {
+    if (rp.shootT > 0) rp.shootT = Math.max(0, rp.shootT - dt);
+    if (rp.drivingIdx >= 0 && vehicles[rp.drivingIdx]) {
       const v = vehicles[rp.drivingIdx];
-      v.remoteDriver = rp.name;
-      v.ai = null;
-      if (v.aiDriver) v.aiDriver.root.visible = false;
-      v.root.position.lerp(rp.vTargetPos, k);
-      v.root.rotation.y = turnTo(v.root.rotation.y, rp.vTargetRot.y, k);
-      v.root.rotation.x = THREE.MathUtils.lerp(v.root.rotation.x, rp.vTargetRot.x, k);
-      v.root.rotation.z = THREE.MathUtils.lerp(v.root.rotation.z, rp.vTargetRot.z, k);
-      v.speed = rp.vSpeed;
-      if (v.kind === 'heli' && v.rotorMain) {
-        v.rotorSpeed = 18;
-        v.rotorMain.rotation.y += 18 * dt;
-        if (v.rotorTail) v.rotorTail.rotation.x += 54 * dt;
+      const sIdx = Math.max(0, Math.min((v.seats?.length || 1) - 1, rp.seatIdx ?? 0));
+      if (sIdx === 0 && !(driving === v && mySeatIdx === 0)) {
+        v.remoteDriver = rp.name;
+        v.ai = null;
+        v.aiTarget = null;
+        if (v.aiDriver) v.aiDriver.root.visible = false;
+        v.root.position.lerp(rp.vTargetPos, k);
+        v.root.rotation.y = turnTo(v.root.rotation.y, rp.vTargetRot.y, k);
+        v.root.rotation.x = THREE.MathUtils.lerp(v.root.rotation.x, rp.vTargetRot.x, k);
+        v.root.rotation.z = THREE.MathUtils.lerp(v.root.rotation.z, rp.vTargetRot.z, k);
+        v.speed = rp.vSpeed;
       }
-      const a = v.root.rotation.y, sf = Math.sin(a), cf = Math.cos(a), lat = v.seatLat || 0;
-      rp.ch.root.position.set(
-        v.root.position.x + sf * v.seatOffset + cf * lat,
-        v.root.position.y + v.seatHeight,
-        v.root.position.z + cf * v.seatOffset - sf * lat
-      );
-      rp.ch.root.rotation.y = a;
-      rp.ch.root.visible = v.kind !== 'plane' && v.half < 8;
-      setAnim(rp.ch, rp.anim);
+      v.occupants[sIdx] = { id: rp.id, name: rp.name, isSelf: false };
     } else {
-      rp.ch.root.visible = true;
+      rp.ch.root.visible = rp.trainIdx < 0;
       rp.ch.root.position.lerp(rp.targetPos, k);
       rp.ch.root.rotation.y = turnTo(rp.ch.root.rotation.y, rp.targetYaw, dt * 14);
       setAnim(rp.ch, rp.anim);
     }
+  }
+  // Pass 2: lock seated remote players & sync visible remote gun/muzzle flash
+  for (const rp of remotePlayers.values()) {
+    if (rp.drivingIdx >= 0 && vehicles[rp.drivingIdx]) {
+      const v = vehicles[rp.drivingIdx];
+      const sIdx = Math.max(0, Math.min((v.seats?.length || 1) - 1, rp.seatIdx ?? 0));
+      const seatPos = getSeatWorldPos(v, sIdx);
+      rp.ch.root.position.copy(seatPos);
+      rp.ch.root.rotation.y = v.root.rotation.y;
+      rp.ch.root.rotation.z = v.isTwoWheel ? (v.lean || 0) : 0;
+      rp.ch.root.visible = v.kind !== 'plane' && v.half < 8;
+      setAnim(rp.ch, rp.anim);
+    }
     rp.ch.mixer?.update(dt);
+    if (rp.ch.gun) {
+      const showGun = rp.ch.root.visible && rp.drivingIdx < 0 && rp.trainIdx < 0 && !rp.inWater;
+      rp.ch.gun.visible = showGun;
+      if (showGun) {
+        rp.ch.root.updateMatrixWorld(true);
+        if (rp.ch.hand) rp.ch.hand.getWorldPosition(rp.ch.gun.position);
+        else rp.ch.gun.position.set(rp.ch.root.position.x, rp.ch.root.position.y + 1, rp.ch.root.position.z);
+        rp.ch.gun.rotation.set(-(rp.shootT > 0.06 ? 0.5 : 0), rp.ch.root.rotation.y, 0, 'YXZ');
+        if (rp.ch.flash) rp.ch.flash.visible = rp.shootT > 0.07;
+      }
+    }
   }
 }
 
@@ -3072,7 +3758,7 @@ function renderMultiplayerUI() {
         tp.onclick = () => {
           const r = remotePlayers.get(id);
           if (!r?.ch?.root?.position) return;
-          if (driving) { driving.speed = 0; driving = null; player.root.visible = gun.visible = true; updateEngineAudio(null); }
+          if (driving) { if (mySeatIdx === 0) driving.speed = 0; driving = null; mySeatIdx = 0; player.root.visible = gun.visible = true; updateEngineAudio(null); }
           player.root.position.copy(r.ch.root.position).add(new V(1.6, 0.2, 1.6));
           player.vy = 0; vel.set(0, 0, 0);
           toggleMenu(false);
@@ -3116,9 +3802,20 @@ function loop() {
     player?.mixer?.update(0.016);
   }
   updateRemotePlayers(Math.max(dt, 0.016));
-  if (mp?.status.roomCode && (netSendT -= Math.max(dt, 0.016)) <= 0) {
-    netSendT = 0.05; // 20 Hz state sync
-    mp.sendState(buildLocalNetState());
+  updateRemoteVehicleAudio();
+  if (!menuOpen && !vehAnim && driving && mySeatIdx > 0) {
+    seatPlayerIn(driving, false, dt, mySeatIdx);
+  }
+  if (mp?.status.roomCode) {
+    const step = Math.max(dt, 0.016);
+    if ((netSendT -= step) <= 0) {
+      netSendT = 0.05; // 20 Hz player state sync
+      mp.sendState(buildLocalNetState());
+    }
+    if (mp.status.isHost && (worldSendT -= step) <= 0) {
+      worldSendT = 0.125; // 8 Hz authoritative AI traffic, NPCs & trains sync
+      mp.sendWorld(buildWorldState());
+    }
   }
   updateCamera(Math.max(dt, 0.016));
 
@@ -3145,15 +3842,41 @@ function loop() {
     hudT = 0.16;
     const [nearVeh, d] = nearest();
     const p = player.root.position;
-    const modeText = driving
-      ? (driving.kind === 'boat' ? 'Sailing Boat' : driving.kind === 'train' ? `Driving ${driving.label}` : driving.kind === 'plane' ? 'Piloting Airliner' : driving.kind === 'heli' ? 'Piloting Helicopter' : 'Driving')
-      : inWater ? 'Swimming'
-      : (keys.Mouse || keys.ControlLeft || cool > 0) ? 'Aiming'
-      : d <= 7.5 ? `On Foot (F: ${nearVeh.kind === 'boat' ? 'Board Boat' : nearVeh.kind === 'train' ? 'Board Train' : nearVeh.kind === 'plane' ? 'Board Plane' : nearVeh.kind === 'heli' ? 'Board Helicopter' : 'Enter'})`
-      : 'On Foot';
+    let modeText;
+    if (driving) {
+      const occ = Object.keys(driving.occupants || {}).length || 1;
+      const cap = driving.seats?.length || 1;
+      const seatSuffix = mp?.status.roomCode && cap > 1 ? ` · ${occ}/${cap} seats` : '';
+      if (mySeatIdx > 0) {
+        modeText = `Passenger${driving.remoteDriver ? ` (${driving.remoteDriver})` : ''}${seatSuffix}`;
+      } else {
+        const base = driving.kind === 'boat' ? 'Sailing Boat' : driving.kind === 'train' ? `Driving ${driving.label}` : driving.kind === 'plane' ? 'Piloting Airliner' : driving.kind === 'heli' ? 'Piloting Helicopter' : 'Driving';
+        modeText = base + seatSuffix;
+      }
+    } else if (inWater) {
+      modeText = 'Swimming';
+    } else if (keys.Mouse || keys.ControlLeft || cool > 0) {
+      modeText = 'Aiming';
+    } else if (nearVeh && d <= (nearVeh.remoteDriver ? 9.5 : 7.5)) {
+      if (nearVeh.remoteDriver) {
+        const total = nearVeh.seats?.length || 1;
+        let free = 0;
+        for (let i = 1; i < total; i++) if (!nearVeh.occupants?.[i]) free++;
+        modeText = free > 0
+          ? `On Foot (F: Ride w/ ${nearVeh.remoteDriver} · ${free} seat${free === 1 ? '' : 's'})`
+          : `On Foot (${nearVeh.remoteDriver}'s vehicle full)`;
+      } else {
+        modeText = `On Foot (F: ${nearVeh.kind === 'boat' ? 'Board Boat' : nearVeh.kind === 'train' ? 'Board Train' : nearVeh.kind === 'plane' ? 'Board Plane' : nearVeh.kind === 'heli' ? 'Board Helicopter' : 'Enter'})`;
+      }
+    } else {
+      modeText = 'On Foot';
+    }
     $('mode').textContent = modeText;
     const insideRoom = world.interiors?.find(rm => p.x >= rm.minX && p.x <= rm.maxX && p.z >= rm.minZ && p.z <= rm.maxZ);
     $('zone').textContent = insideRoom ? insideRoom.name : getZoneName(p.x, p.z);
+    const atShop = !driving && !!nearGunShop();
+    if ($('btnTouchShop')) $('btnTouchShop').style.display = atShop ? 'inline-block' : 'none';
+    if (atShop && !shopOpen && toastT <= 0) showToast('🔫 Press B (or Shop) to buy Weapons & Guns', 1.6);
     $('speed').style.display = driving ? 'block' : 'none';
     if (driving) $('speed').textContent = Math.round(Math.abs(driving.speed) * 3.6) + ' km/h';
     $('dbg').textContent = `FPS ${fps.toFixed(0)}  draws ${renderer.info.render.calls}\nEntities ${1 + npcs.length + vehicles.length + trains.length}  Props ${world.dynProps.length}\nNearest ${d.toFixed(1)} m\nPos ${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}`;
@@ -3214,7 +3937,7 @@ const PEOPLE = [
 
 async function start() {
   const fetchJson = p => fetch(p).then(r => (r.ok ? r.json() : null)).catch(() => null);
-  const [dClip, rClip, builtWorld, playerGltf, metroGltf, officerMainGltf, officerPatrolGltf, truckerGltf, farmGltf, ...carResults] = await Promise.all([
+  const [dClip, rClip, builtWorld, playerGltf, metroGltf, officerMainGltf, officerPatrolGltf, truckerGltf, farmGltf, weaponsGltf, ...carResults] = await Promise.all([
     fetchJson('main/assets/anim-driving.json'),
     fetchJson('main/assets/anim-ride.json'),
     buildWorld({ scene, load, prep }),
@@ -3224,8 +3947,31 @@ async function start() {
     load(M + 'police-officer-1cc379/police-officer-1cc379.glb'),
     load(AMER_KIT + 'trucker.glb'),
     load(CITY_KIT + 'farm-worker-with-spade.glb'),
+    load(M + 'weapons packs/weapons_pack_lowpoly_pro.glb'),
     ...CARS.map(async ([path, ...spec]) => [await load(M + path), spec]),
   ]);
+  if (weaponsGltf?.scene) {
+    weaponsGltf.scene.updateMatrixWorld(true);
+    for (const w of WEAPONS) {
+      const node = weaponsGltf.scene.getObjectByName(w.id) || weaponsGltf.scene.getObjectByName(w.id.trim());
+      if (!node) continue;
+      const g = new THREE.Group();
+      const clone = node.clone(true);
+      clone.position.set(0, 0, 0);
+      clone.rotation.set(0, -Math.PI / 2, 0);
+      clone.scale.setScalar(0.01);
+      prep(clone);
+      g.add(clone);
+      g.updateMatrixWorld(true);
+      const b = new THREE.Box3().setFromObject(g);
+      const c = b.getCenter(new V());
+      clone.position.set(-c.x, -c.y + 0.02, -c.z + (b.max.z - b.min.z) * 0.18);
+      g.updateMatrixWorld(true);
+      const b2 = new THREE.Box3().setFromObject(g);
+      g.userData.muzzleZ = Math.max(0.28, b2.max.z + 0.02);
+      weaponBank[w.id] = g;
+    }
+  }
   drivingJson = dClip;
   rideJson = rClip;
   const peopleEntries = (await Promise.all(PEOPLE.map(async p => ({ gltf: await load(`${M}${p.file}`), isFemale: p.isFemale, file: p.file })))).filter(e => e.gltf);
@@ -3248,6 +3994,22 @@ async function start() {
   const officerPatrolEntry = officerPatrolGltf ? { gltf: officerPatrolGltf, isFemale: false } : officerEntry;
 
   world = builtWorld;
+  // Mount 3D display guns on the Gun Shop's green wall rack!
+  if (world.gunShops?.length && Object.keys(weaponBank).length) {
+    const rackIds = ['ThirdPersonAWP', 'ThirdPersonM1014', 'ThirdPersonM82B', 'ThirdPersonM4A1', 'ThirdPersonKAR98K', 'ThirdPersonSCARL', 'ThirdPersonAK47', 'ThirdPersonGROZA', 'ThirdPersonM14', 'ThirdPersonMiniUzi', 'ThirdPersonDesertEagle', 'ThirdPersonKatana_01'];
+    for (const gs of world.gunShops) {
+      rackIds.forEach((wid, idx) => {
+        const tpl = weaponBank[wid];
+        if (!tpl) return;
+        const disp = tpl.clone();
+        const col = idx % 4, row = Math.floor(idx / 4);
+        disp.position.set(gs.x - 3.3 + col * 2.2, 3.05 - row * 0.68, gs.rackZ);
+        disp.rotation.set(0, Math.PI / 2, 0);
+        disp.scale.setScalar(1.35);
+        scene.add(disp);
+      });
+    }
+  }
   setupPlayer(playerGltf || peopleEntries[0]?.gltf);
 
   for (let i = 0; i < carResults.length; i++) {
@@ -3298,11 +4060,20 @@ async function start() {
   $('mpBadge').onclick = () => toggleMenu(true, 'mp');
   $('btnGoCustom').onclick = () => toggleMenu(true, 'char');
   $('btnPlay').onclick = () => { toggleMenu(false); tryPointerLock(); };
+  $('btnCloseShop').onclick = () => { toggleShopModal(false); tryPointerLock(); };
+  for (const sb of document.querySelectorAll('#shopTabs button')) {
+    sb.onclick = () => {
+      document.querySelectorAll('#shopTabs button').forEach(x => x.classList.remove('act'));
+      sb.classList.add('act');
+      shopCat = sb.dataset.cat || 'all';
+      renderShopModal();
+    };
+  }
   $('btnRespawn').onclick = () => { toggleMenu(false); respawnAtHospital(); };
   $('btnWarp').onclick = () => {
     const k = $('optWarp').value;
     toggleMenu(false);
-    if (driving) { driving.speed = 0; driving = null; player.root.visible = gun.visible = true; updateEngineAudio(null); }
+    if (driving) { if (mySeatIdx === 0) driving.speed = 0; driving = null; mySeatIdx = 0; player.root.visible = gun.visible = true; updateEngineAudio(null); }
     press(k);
   };
   const syncUI = () => {
@@ -3491,9 +4262,58 @@ async function start() {
     onShoot(m) {
       const at = new V(m.ox, m.oy, m.oz);
       const hp = new V(m.hx, m.hy, m.hz);
-      play('gunshot', 0.4, at);
+      const shooter = remotePlayers.get(m.id);
+      if (shooter) shooter.shootT = 0.14;
+      play('gunshot', 0.45, at, false);
+      if (m.snd) play(m.snd, 0.55, hp, false);
       spawnParticle(hp, m.hitId ? 0xaa1111 : 0xffcc55, 0.14, 1.5, 0.35, 2.5);
-      if (m.hitId && m.hitId === mp.status.selfId && m.dmg > 0) damagePlayer(m.dmg);
+      if (m.hitVehIdx >= 0 && vehicles[m.hitVehIdx] && !vehicles[m.hitVehIdx].exploded) {
+        const hv = vehicles[m.hitVehIdx];
+        hv.hp -= 16;
+        if (hv.hp < 65 && hv.aiDriver) ejectAIDriver(hv, at, true);
+        if (hv.hp <= 0) triggerExplosion(hv, false, false);
+      }
+      if (m.hitId && m.hitId === mp.status.selfId && m.dmg > 0) {
+        damagePlayer(m.dmg, shooter?.name || 'Player');
+      }
+    },
+    onWorldState(w) {
+      if (!mp.status.isHost) applyWorldState(w);
+    },
+    onEvent(id, ev) {
+      if (!ev) return;
+      if (ev.kind === 'sfx') {
+        const pos = new V(ev.x || 0, ev.y || 0, ev.z || 0);
+        if (ev.n === 'explosion' || ev.n === 'arrive' || pos.distanceTo(camera.position) < 65) {
+          play(ev.n, ev.v ?? 0.5, pos, false);
+        }
+      } else if (ev.kind === 'voice') {
+        const pos = new V(ev.x || 0, ev.y || 0, ev.z || 0);
+        if (pos.distanceTo(camera.position) < 35) speak(ev.prefix, true, false);
+      } else if (ev.kind === 'npc_hit') {
+        const n = npcs[ev.idx];
+        if (n) knockNPC(n, new V(ev.fx || 0, ev.fy || 0, ev.fz || 0), ev.force || 8, !!ev.byPlayer, false);
+      } else if (ev.kind === 'veh_event') {
+        const v = vehicles[ev.idx];
+        if (!v) return;
+        if (ev.op === 'doors') {
+          v.open = !!ev.open;
+          play('car_door', 0.5, v.root.position, false);
+        } else if (ev.op === 'hijack') {
+          v.ai = null;
+          v.aiTarget = null;
+          if (v.aiDriver) ejectAIDriver(v, v.root.position, false);
+          if (v.driverDoor) { v.activeDoor = v.driverDoor; v.openDriver = true; v.doorCloseT = 0.65; }
+        } else if (ev.op === 'door_open') {
+          v.openDriver = true;
+          v.doorCloseT = 0.65;
+        } else if (ev.op === 'explode') {
+          triggerExplosion(v, false, false);
+        }
+      } else if (ev.kind === 'kill_feed') {
+        addChatLine('', `💥 ${ev.killer} eliminated ${ev.victim}`, true);
+        showToast(`💥 ${ev.killer} eliminated ${ev.victim}!`, 2.2);
+      }
     },
     onChat(m) { addChatLine(m.name, m.text, false); },
   });
