@@ -5,6 +5,11 @@ import {
   M, CITY_KIT, AMER_KIT, WATER_Y, AMER_OFFSET,
   buildWorld, getZoneName, createRotatedOBB,
 } from './world.js';
+import {
+  CHAR_BASES, SKIN_PRESETS, EYE_PRESETS, HAIR_COLORS, CLOTH_COLORS, CUSTOM_DEFAULTS,
+  buildCustomizedModel, makeNameplateSprite,
+} from './avatar.js';
+import { createMultiplayerClient } from './mp.js';
 
 const $ = id => document.getElementById(id);
 const V = THREE.Vector3;
@@ -138,9 +143,17 @@ function speak(prefix, force = false) {
   }
 }
 
-function toggleMenu(force = null) {
+function toggleMenu(force = null, openTab = null) {
   menuOpen = force !== null ? force : !menuOpen;
-  $('menu')?.classList.toggle('open', menuOpen);
+  const menuEl = $('menu');
+  menuEl?.classList.toggle('open', menuOpen);
+  if (openTab) {
+    document.querySelectorAll('.mTabs button, .mSec').forEach(el => el.classList.remove('act'));
+    document.querySelector(`.mTabs button[data-tab="${openTab}"]`)?.classList.add('act');
+    $('tab-' + openTab)?.classList.add('act');
+  }
+  const inCharTab = menuOpen && $('tab-char')?.classList.contains('act');
+  menuEl?.classList.toggle('charPreview', !!inCharTab);
   if (menuOpen) {
     for (const k in keys) keys[k] = false;
     if (document.pointerLockElement) document.exitPointerLock();
@@ -188,6 +201,24 @@ function press(k) {
   }
 }
 addEventListener('keydown', e => {
+  const tag = document.activeElement?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+    if (e.code === 'Escape') {
+      document.activeElement.blur();
+      $('chatIn')?.classList.remove('open');
+    }
+    return;
+  }
+  if (e.code === 'KeyT' && !e.repeat && ready && !menuOpen && mp?.status.roomCode) {
+    e.preventDefault();
+    const ci = $('chatIn');
+    if (ci) {
+      $('chatWrap')?.classList.add('show');
+      ci.classList.add('open');
+      ci.focus();
+    }
+    return;
+  }
   if (e.code === 'Space' || e.ctrlKey) e.preventDefault();
   if (!e.repeat && ready) press(e.code);
 });
@@ -218,7 +249,7 @@ for (const b of document.querySelectorAll('#touch button')) {
 /* Loading */
 const manager = new THREE.LoadingManager(), loader = new GLTFLoader(manager);
 let done = 0;
-const TOTAL = 65;
+const TOTAL = 67;
 function load(path) {
   return new Promise(res => {
     const end = g => { $('fill').style.width = Math.min(100, (++done / TOTAL * 100)) + '%'; res(g); };
@@ -242,6 +273,12 @@ const vel = new V(), npcs = [], vehicles = [], trains = [], particles = [], impa
 let driving = null;
 let vehAnim = null;
 let camTargetY = null;
+let charBank = {};
+let customProfile = Object.assign({}, CUSTOM_DEFAULTS, JSON.parse(localStorage.getItem('freecity_profile') || '{}'));
+const remotePlayers = new Map();
+let mp = null;
+let netSendT = 0;
+let previewYaw = 0.35;
 
 /* OBB & Sphere Collision Helpers */
 function pointHitsOBB(x, z, r, obb) {
@@ -650,33 +687,42 @@ function buildActionClips(gltf, model) {
 }
 
 /* Characters */
-function makeCharacter(gltf) {
+function makeCharacter(gltf, profile = null) {
   const root = new THREE.Group();
-  let model, mixer = null;
+  let model, mixer = null, animSource = gltf;
   const acts = {};
-  if (gltf) {
+  if (profile && Object.keys(charBank).length) {
+    const built = buildCustomizedModel(charBank, profile, prep);
+    if (built) {
+      model = built.model;
+      animSource = built.sourceGltf || gltf;
+    }
+  }
+  if (!model && gltf) {
     model = cloneSkinned(gltf.scene);
     const b = new THREE.Box3().setFromObject(model);
     model.scale.multiplyScalar(1.7 / Math.max(0.1, b.max.y - b.min.y));
+  }
+  if (model && animSource) {
     mixer = new THREE.AnimationMixer(model);
-    const find = n => THREE.AnimationClip.findByName(gltf.animations, n);
+    const find = n => THREE.AnimationClip.findByName(animSource.animations, n);
     for (const n of ['Idle', 'Walk', 'Run']) {
-      const clip = find(n) || gltf.animations[0];
+      const clip = find(n) || animSource.animations[0];
       if (clip) acts[n] = mixer.clipAction(clip);
     }
-    const driveClip = jsonToClip(drivingJson, 'Driving', model) || find('Sit') || buildSitClip(gltf, model);
+    const driveClip = jsonToClip(drivingJson, 'Driving', model) || find('Sit') || buildSitClip(animSource, model);
     if (driveClip) acts.Driving = acts.Sit = mixer.clipAction(driveClip);
     const rideClip = jsonToClip(rideJson, 'Ride', model);
     if (rideClip) acts.Ride = mixer.clipAction(rideClip);
-    const motoClip = buildTwoWheelRideClip(gltf, model, false);
+    const motoClip = buildTwoWheelRideClip(animSource, model, false);
     if (motoClip) acts.MotoRide = mixer.clipAction(motoClip);
-    const bikeClip = buildTwoWheelRideClip(gltf, model, true);
+    const bikeClip = buildTwoWheelRideClip(animSource, model, true);
     if (bikeClip) acts.BikeRide = mixer.clipAction(bikeClip);
-    const extraClips = buildActionClips(gltf, model);
+    const extraClips = buildActionClips(animSource, model);
     for (const [k, clip] of Object.entries(extraClips)) {
       if (clip) acts[k] = mixer.clipAction(clip);
     }
-  } else {
+  } else if (!model) {
     model = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 1.7, 8).translate(0, 0.85, 0), new THREE.MeshStandardMaterial({ color: 0x3366aa }));
   }
   prep(model);
@@ -684,11 +730,12 @@ function makeCharacter(gltf) {
   scene.add(root);
   const bones = {};
   model.traverse(o => { if (o.isBone && !bones[o.name]) bones[o.name] = o; });
-  const ch = { root, model, mixer, acts, bones, cur: null, vy: 0, kvx: 0, kvz: 0 };
+  const ch = { root, model, mixer, acts, bones, cur: null, curName: 'Idle', vy: 0, kvx: 0, kvz: 0 };
   setAnim(ch, 'Idle', true);
   return ch;
 }
 function setAnim(ch, n, instant = false) {
+  ch.curName = n;
   const a = ch.acts[n];
   if (!a) { ch.model.position.y = n === 'Idle' ? 0 : Math.abs(Math.sin(performance.now() / 120)) * 0.08; return; }
   if (a === ch.cur) return;
@@ -703,7 +750,7 @@ function setAnim(ch, n, instant = false) {
 }
 
 function setupPlayer(gltf) {
-  player = makeCharacter(gltf);
+  player = makeCharacter(gltf, customProfile);
   player.hp = 100;
   player.maxHp = 100;
   player.invulnT = 0;
@@ -719,6 +766,30 @@ function setupPlayer(gltf) {
   gun.add(barrel, grip, flash);
   scene.add(gun);
   player.hand = player.model.getObjectByName('RightHand');
+}
+
+function saveCustomProfile() {
+  try { localStorage.setItem('freecity_profile', JSON.stringify(customProfile)); } catch {}
+}
+
+function rebuildPlayerAppearance() {
+  if (!player) return;
+  const oldPos = player.root.position.clone();
+  const oldRotY = player.root.rotation.y;
+  const oldHp = player.hp;
+  const oldMax = player.maxHp;
+  const oldVis = player.root.visible;
+  player.root.removeFromParent();
+  player = makeCharacter(charBank[customProfile.face] || charBank.teen, customProfile);
+  player.hp = oldHp;
+  player.maxHp = oldMax;
+  player.invulnT = 0;
+  player.root.position.copy(oldPos);
+  player.root.rotation.y = oldRotY;
+  player.root.visible = oldVis;
+  player.hand = player.model.getObjectByName('RightHand');
+  if (driving) seatPlayerIn(driving, true);
+  if (mp?.status.roomCode) mp.sendProfile(customProfile.name, customProfile);
 }
 
 function updateHealthHUD() {
@@ -1255,6 +1326,10 @@ function toggleVehicle() {
   } else {
     const [v, d] = nearest();
     if (!v || d > 7.5) return;
+    if (v.remoteDriver) {
+      showToast(`${v.remoteDriver} is driving this vehicle!`, 1.8);
+      return;
+    }
     const hadDriver = !!v.aiDriver;
     v.ai = null; // hijacked!
     vel.set(0, 0, 0);
@@ -1639,11 +1714,11 @@ function shoot() {
   const ray = new THREE.Raycaster();
   ray.setFromCamera({ x: 0, y: 0 }, camera);
   const o = ray.ray.origin, dir = ray.ray.direction, hit = new V();
-  let best = 140, point = null, sound = null, victim = null, hitVeh = null, hitProp = null;
+  let best = 140, point = null, sound = null, victim = null, hitVeh = null, hitProp = null, hitRemoteId = null;
   const skip = o.distanceTo(player.root.position);
-  const test = (pt, snd, n, v, dp) => {
+  const test = (pt, snd, n, v, dp, rpId = null) => {
     const d = o.distanceTo(pt);
-    if (d < best && d > skip * 0.8) { best = d; point = pt.clone(); sound = snd; victim = n; hitVeh = v; hitProp = dp; }
+    if (d < best && d > skip * 0.8) { best = d; point = pt.clone(); sound = snd; victim = n; hitVeh = v; hitProp = dp; hitRemoteId = rpId; }
   };
 
   for (const b of world.staticColliders) {
@@ -1658,6 +1733,13 @@ function shoot() {
     const i = ray.intersectObject(v.root, true)[0];
     if (i) test(i.point, v.kind === 'boat' ? 'hit_wood' : 'hit_car', null, v);
   }
+  for (const [id, rp] of remotePlayers) {
+    if (!rp.ch?.root?.visible) continue;
+    const c = rp.ch.root.position;
+    for (const y of [0.45, 0.95, 1.45]) {
+      if (ray.ray.intersectSphere(new THREE.Sphere(new V(c.x, c.y + y, c.z), 0.38), hit)) test(hit, 'hit_person', null, null, null, id);
+    }
+  }
   for (const n of npcs) {
     if (n.dead) continue;
     const c = n.root.position;
@@ -1668,6 +1750,14 @@ function shoot() {
   const g = ray.intersectObjects(world.groundMeshes, false)[0];
   if (g) test(g.point, 'hit_wall');
   if (!point) return;
+
+  if (mp?.status.roomCode) {
+    mp.sendShoot({
+      ox: +gun.position.x.toFixed(2), oy: +gun.position.y.toFixed(2), oz: +gun.position.z.toFixed(2),
+      hx: +point.x.toFixed(2), hy: +point.y.toFixed(2), hz: +point.z.toFixed(2),
+      hitId: hitRemoteId, dmg: hitRemoteId ? 22 : 0,
+    });
+  }
 
   play(sound, 0.7, point);
   if (victim) {
@@ -1890,29 +1980,30 @@ const TRAIN_STATIONS = [
   { name: 'Desert Rail Halt', x: -248, z: -8, platX: -242 },
 ];
 
-/* AI Road Waypoints — clean closed loops on actual paved roads (zero dead ends or building clips) */
+/* AI Road Waypoints — clean U-turn-free closed loops strictly along paved road centerlines */
 const AI_ROUTE = [
-  [-12, -52], [-12, -8], [36, -8], [36, 40], [92, 40],
-  [92, -88], [36, -88], [-12, -88], [-60, -88],
-  [-60, -8], [-138, -8], [-168, -8], [-168, 20], [-168, -8],
-  [-138, -8], [-60, -8], [-60, 112], [-12, 112], [-12, -8],
+  [-12, -88], [-12, -8], [36, -8], [36, 40], [92, 40], [92, -88],
+  [-60, -88], [-60, -8], [-168, -8], [-168, 48], [-232, 48], [-232, -88],
+  [-168, -88], [-168, -8], [-60, -8], [-60, 112], [-12, 112], [-12, 72],
+  [92, 72], [92, -88],
 ];
 
 const BUS_ROUTE = [
-  [16, -8], [36, -8], [36, 16], [36, 40], [92, 40], [92, -88],
-  [-12, -88], [-60, -88], [-60, 18], [-60, -8], [-12, -8],
+  [16, -8], [36, -8], [36, 40], [92, 40], [92, -88],
+  [-60, -88], [-60, 72], [-12, 72], [-12, -8],
 ];
 
 const AMER_PATROL_ROUTE = [
-  [-168, -80], [-168, 72], [-232, 72], [-232, -80],
+  [-168, -88], [-168, -64], [-232, -64], [-232, 80], [-168, 80], [-168, 48], [-232, 48], [-232, -88],
 ];
 
 const OUTER_CITY_ROUTE = [
-  [-12, -88], [92, -88], [196, -88], [196, 40], [196, 112], [76, 112], [-12, 112], [-12, -8],
+  [-12, -88], [244, -88], [244, 152], [-12, 152],
 ];
 
 const RARE_PATROL_ROUTE = [
-  [196, -88], [196, 112], [-60, 112], [-60, -8], [-168, -8], [-168, 80], [-232, 80], [-232, -88], [-168, -88], [-168, -8], [-60, -8], [-60, -88], [92, -88],
+  [244, -88], [244, 152], [52, 152], [52, 112], [-60, 112], [-60, -8], [-168, -8], [-168, 80],
+  [-232, 80], [-232, -88], [-168, -88], [-168, -8], [-60, -8], [-60, -88],
 ];
 
 function getRouteFor(v) {
@@ -1923,21 +2014,33 @@ function getRouteFor(v) {
   return AI_ROUTE;
 }
 
-/* Compute exact right-hand lane point on the INCOMING segment (prev -> cur) so cars never cut corners */
-function aiLaneTarget(idx, route) {
+/* Pure-pursuit road follower: projects car onto current road segment [prev -> cur] and aims 6.5m ahead along right lane */
+function aiLaneTarget(idx, route, pos) {
   const cur = route[idx % route.length];
   const prev = route[(idx - 1 + route.length) % route.length];
   const next = route[(idx + 1) % route.length];
   let dx = cur[0] - prev[0], dz = cur[1] - prev[1];
-  const dl = Math.hypot(dx, dz) || 1;
-  dx /= dl; dz /= dl;
-  // Right-hand lane offset (+2.0m right of center line)
+  const segLen = Math.hypot(dx, dz) || 1;
+  dx /= segLen; dz /= segLen;
+  // Right-hand lane offset (+2.0m right of road centerline: driver side right in +X/+Z world)
   const rx = -dz, rz = dx;
+  const lane = 2.0;
   let ndx = next[0] - cur[0], ndz = next[1] - cur[1];
   const nl = Math.hypot(ndx, ndz) || 1;
-  const turnDot = dx * (ndx / nl) + dz * (ndz / nl);
-  const lane = 2.0;
-  return { x: cur[0] + rx * lane, z: cur[1] + rz * lane, sharp: turnDot < 0.7 };
+  ndx /= nl; ndz /= nl;
+  const turnDot = dx * ndx + dz * ndz;
+  const cross = dx * ndz - dz * ndx; // >0 = right turn (shorter radius), <0 = left turn
+  const s = (pos.x - prev[0]) * dx + (pos.z - prev[1]) * dz;
+  const rem = segLen - s;
+  const switchDist = cross > 0.3 ? 3.2 : 1.6;
+  const lookS = Math.min(segLen, Math.max(0, s) + 6.5);
+  return {
+    x: prev[0] + dx * lookS + rx * lane,
+    z: prev[1] + dz * lookS + rz * lane,
+    rem,
+    sharp: turnDot < 0.7,
+    advance: rem <= switchDist,
+  };
 }
 
 /* Update Vehicles, Boats, Airliner */
@@ -2031,8 +2134,8 @@ function updateVehicles(dt, now) {
       v.lightbar.blueL.visible = on && !flip;
     }
 
-    // Ambient AI traffic cars (right-hand lane, traffic-light & intersection yield, bumper-to-bumper spacing, bus stops)
-    if (v.ai && v !== driving) {
+    // Ambient AI traffic cars (skipped if currently occupied/driven by a multiplayer friend)
+    if (v.ai && v !== driving && !v.remoteDriver) {
       if (!cfg.traffic) { v.root.visible = false; continue; }
       v.root.visible = true;
       if (v.aiDriver?.mixer) v.aiDriver.mixer.update(dt);
@@ -2072,17 +2175,19 @@ function updateVehicles(dt, now) {
         }
       }
 
-      const tgt = aiLaneTarget(v.ai.idx, route);
+      let tgt = aiLaneTarget(v.ai.idx, route, v.root.position);
+      if (tgt.advance) {
+        v.ai.idx = (v.ai.idx + 1) % route.length;
+        tgt = aiLaneTarget(v.ai.idx, route, v.root.position);
+      }
       const dx = tgt.x - v.root.position.x, dz = tgt.z - v.root.position.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist < 4.0) v.ai.idx = (v.ai.idx + 1) % route.length;
       const wantYaw = Math.atan2(dx, dz);
       const yawErr = Math.abs(Math.atan2(Math.sin(wantYaw - v.root.rotation.y), Math.cos(wantYaw - v.root.rotation.y)));
-      if (!busStopped) v.root.rotation.y = turnTo(v.root.rotation.y, wantYaw, dt * 4.2);
+      if (!busStopped) v.root.rotation.y = turnTo(v.root.rotation.y, wantYaw, dt * 5.2);
       const fx = Math.sin(v.root.rotation.y), fz = Math.cos(v.root.rotation.y);
 
-      // Slow down for corners or sharp upcoming turns
-      let targetSpeed = busStopped ? 0 : v.ai.speed * (tgt.sharp && dist < 11 ? 0.48 : yawErr > 0.35 ? 0.45 : 1.0);
+      // Slow down for corners or sharp upcoming turns so cars hug the road smoothly
+      let targetSpeed = busStopped ? 0 : v.ai.speed * (tgt.sharp && tgt.rem < 11 ? 0.45 : yawErr > 0.35 ? 0.45 : 1.0);
 
       // Downtown Crossroads (-12, -8) traffic signal cycle (18s period: 0..9s E-W green, 9..18s N-S green)
       const ewGreen = (now % 18) < 9;
@@ -2541,6 +2646,28 @@ function updateNPCs(dt) {
 /* Camera */
 const camRay = new THREE.Ray(), camPos = new V(), head = new V(), tmp = new V();
 function updateCamera(dt) {
+  if (menuOpen && $('tab-char')?.classList.contains('act') && player) {
+    previewYaw += dt * 0.55;
+    const p = player.root.position;
+    player.root.visible = true;
+    const baseFacing = yaw + Math.PI;
+    player.root.rotation.y = baseFacing + Math.sin(previewYaw * 0.8) * 0.45;
+    const dist = 2.55;
+    const fx = Math.sin(baseFacing), fz = Math.cos(baseFacing);
+    camPos.set(p.x + fx * dist, p.y + 1.18, p.z + fz * dist);
+    const targetLook = new V(p.x, p.y + 0.96, p.z);
+    if (innerWidth > 760) {
+      camera.setViewOffset(innerWidth, innerHeight, innerWidth * 0.16, 0, innerWidth, innerHeight);
+    } else if (camera.view?.enabled) {
+      camera.clearViewOffset();
+    }
+    camera.position.lerp(camPos, Math.min(1, dt * 12));
+    camera.lookAt(targetLook);
+    sun.position.set(p.x + fx * 6 + 4, p.y + 10, p.z + fz * 6 + 4);
+    sun.target.position.copy(p);
+    return;
+  }
+  if (camera.view?.enabled) camera.clearViewOffset();
   const v = driving, p = (v ? v.root : player.root).position;
   if (v && !freeCam && Math.abs(v.speed) > 1) yaw = turnTo(yaw, v.root.rotation.y, dt * 1.6);
   const rawHeadY = p.y + (v ? (v.kind === 'boat' || v.kind === 'plane' ? 4.2 : 2.1) : 1.6);
@@ -2576,16 +2703,16 @@ function drawMinimap(p) {
   const w = 196, h = 140;
   mmCtx.fillStyle = '#153a54';
   mmCtx.fillRect(0, 0, w, h);
-  // Map transform: world x in [-265..235] (500m), z in [-145..175] (320m)
-  const mx = wx => ((wx + 265) / 500) * w;
-  const mz = wz => ((wz + 145) / 320) * h;
+  // Map transform: world x in [-265..265] (530m), z in [-145..180] (325m)
+  const mx = wx => ((wx + 265) / 530) * w;
+  const mz = wz => ((wz + 145) / 325) * h;
 
   // Map 2 Americana Desert
   mmCtx.fillStyle = '#c89b69';
   mmCtx.fillRect(mx(-256), mz(-120), mx(-136) - mx(-256), mz(110) - mz(-120));
   // Map 1 City + Extensions
   mmCtx.fillStyle = '#738953';
-  mmCtx.fillRect(mx(-64), mz(-135), mx(155) - mx(-64), mz(114) - mz(-135));
+  mmCtx.fillRect(mx(-64), mz(-135), mx(255) - mx(-64), mz(164) - mz(-135));
   // Airport Runway
   mmCtx.fillStyle = '#4a4e54';
   mmCtx.fillRect(mx(115), mz(-54), mx(149) - mx(115), mz(86) - mz(-54));
@@ -2596,21 +2723,26 @@ function drawMinimap(p) {
   mmCtx.beginPath();
   mmCtx.moveTo(mx(-184), mz(-8)); mmCtx.lineTo(mx(36), mz(-8));   // E-W + Road Bridge to x=36
   mmCtx.moveTo(mx(-58), mz(-88)); mmCtx.lineTo(mx(92), mz(-88));  // North Blvd to Airport Rd
-  mmCtx.moveTo(mx(92), mz(-88)); mmCtx.lineTo(mx(92), mz(48));    // Airport Perimeter Rd
+  mmCtx.moveTo(mx(92), mz(-88)); mmCtx.lineTo(mx(92), mz(152));   // Airport & Civic N-S Ave
   mmCtx.moveTo(mx(92), mz(48)); mmCtx.lineTo(mx(116), mz(48));    // Airport Apron Connector
-  mmCtx.moveTo(mx(-12), mz(-120)); mmCtx.lineTo(mx(-12), mz(112)); // N-S City
-  mmCtx.moveTo(mx(36), mz(40)); mmCtx.lineTo(mx(92), mz(40)); // South farm bypass to Airport
+  mmCtx.moveTo(mx(-12), mz(-120)); mmCtx.lineTo(mx(-12), mz(152)); // Central N-S Ave
+  mmCtx.moveTo(mx(36), mz(40)); mmCtx.lineTo(mx(92), mz(40));     // South farm bypass to Airport
   mmCtx.moveTo(mx(-12), mz(112)); mmCtx.lineTo(mx(-60), mz(112)); // Outer Ferry Pier Road
   mmCtx.moveTo(mx(-60), mz(-88)); mmCtx.lineTo(mx(-60), mz(112)); // Closed Waterfront Quay Loop!
   mmCtx.moveTo(mx(-168), mz(-88)); mmCtx.lineTo(mx(-168), mz(80)); // Americana Hwy full N-S
   mmCtx.moveTo(mx(-232), mz(-88)); mmCtx.lineTo(mx(-168), mz(-88)); // Desert North Loop
+  mmCtx.moveTo(mx(-232), mz(-64)); mmCtx.lineTo(mx(-168), mz(-64)); // Desert North Cross-St
   mmCtx.moveTo(mx(-232), mz(80)); mmCtx.lineTo(mx(-168), mz(80));   // Desert South Loop
   mmCtx.moveTo(mx(-232), mz(-88)); mmCtx.lineTo(mx(-232), mz(80));  // Desert West Perimeter
-  // New East Outer Boulevard Loop, South Boulevard & Neighborhood Streets near houses
-  mmCtx.moveTo(mx(92), mz(-88)); mmCtx.lineTo(mx(196), mz(-88));
-  mmCtx.moveTo(mx(196), mz(-88)); mmCtx.lineTo(mx(196), mz(112));
-  mmCtx.moveTo(mx(-12), mz(112)); mmCtx.lineTo(mx(196), mz(112));
-  mmCtx.moveTo(mx(92), mz(40)); mmCtx.lineTo(mx(196), mz(40));
+  // East Outer Horizon Loop, South Civic Ring & Neighborhood Streets
+  mmCtx.moveTo(mx(92), mz(-88)); mmCtx.lineTo(mx(244), mz(-88));
+  mmCtx.moveTo(mx(244), mz(-88)); mmCtx.lineTo(mx(244), mz(152));
+  mmCtx.moveTo(mx(196), mz(-88)); mmCtx.lineTo(mx(196), mz(152));
+  mmCtx.moveTo(mx(220), mz(40)); mmCtx.lineTo(mx(220), mz(152));
+  mmCtx.moveTo(mx(52), mz(112)); mmCtx.lineTo(mx(52), mz(152));
+  mmCtx.moveTo(mx(-12), mz(112)); mmCtx.lineTo(mx(244), mz(112));
+  mmCtx.moveTo(mx(-12), mz(152)); mmCtx.lineTo(mx(244), mz(152));
+  mmCtx.moveTo(mx(92), mz(40)); mmCtx.lineTo(mx(244), mz(40));
   mmCtx.moveTo(mx(-60), mz(24)); mmCtx.lineTo(mx(-12), mz(24));
   mmCtx.moveTo(mx(-36), mz(24)); mmCtx.lineTo(mx(-36), mz(72));
   mmCtx.moveTo(mx(-60), mz(72)); mmCtx.lineTo(mx(92), mz(72));
@@ -2646,6 +2778,19 @@ function drawMinimap(p) {
   mmCtx.fillStyle = '#2277ff';
   mmCtx.fillRect(mx(76) - 3.5, mz(130) - 3.5, 7, 7);
 
+  // Multiplayer remote friend dots
+  for (const rp of remotePlayers.values()) {
+    const pos = rp.ch?.root?.position;
+    if (!pos) continue;
+    mmCtx.fillStyle = '#33e8ff';
+    mmCtx.beginPath();
+    mmCtx.arc(mx(pos.x), mz(pos.z), 3.6, 0, Math.PI * 2);
+    mmCtx.fill();
+    mmCtx.strokeStyle = '#ffffff';
+    mmCtx.lineWidth = 1.2;
+    mmCtx.stroke();
+  }
+
   // Player dot
   mmCtx.fillStyle = '#ff2244';
   mmCtx.beginPath();
@@ -2654,6 +2799,199 @@ function drawMinimap(p) {
   mmCtx.strokeStyle = '#fff';
   mmCtx.lineWidth = 1;
   mmCtx.stroke();
+}
+
+function addChatLine(sender, text, sys = false) {
+  const wrap = $('chatWrap'), log = $('chatLog');
+  if (!wrap || !log) return;
+  wrap.classList.add('show');
+  const row = document.createElement('div');
+  row.style.color = sys ? '#ffd21f' : '#eef7ff';
+  row.innerHTML = sys ? `<i>${text.replace(/</g, '&lt;')}</i>` : `<b>${String(sender).replace(/</g, '&lt;')}:</b> ${String(text).replace(/</g, '&lt;')}`;
+  log.appendChild(row);
+  while (log.children.length > 14) log.firstChild.remove();
+  log.scrollTop = log.scrollHeight;
+}
+
+function buildLocalNetState() {
+  const v = driving;
+  const p = player.root.position;
+  return {
+    x: +p.x.toFixed(2),
+    y: +p.y.toFixed(2),
+    z: +p.z.toFixed(2),
+    ry: +(v ? v.root.rotation.y : player.root.rotation.y).toFixed(3),
+    anim: player.curName || 'Idle',
+    inWater: !!inWater,
+    hp: Math.round(player.hp),
+    zone: $('zone')?.textContent || 'FreeCity',
+    drivingIdx: v ? vehicles.indexOf(v) : -1,
+    vx: v ? +v.root.position.x.toFixed(2) : 0,
+    vy: v ? +v.root.position.y.toFixed(2) : 0,
+    vz: v ? +v.root.position.z.toFixed(2) : 0,
+    vpitch: v ? +(v.root.rotation.x || 0).toFixed(3) : 0,
+    vroll: v ? +(v.root.rotation.z || 0).toFixed(3) : 0,
+    vspeed: v ? +(v.speed || 0).toFixed(2) : 0,
+  };
+}
+
+function spawnOrUpdateRemotePlayer(info) {
+  if (!info || info.id === mp?.status.selfId) return;
+  let rp = remotePlayers.get(info.id);
+  if (!rp) {
+    const ch = makeCharacter(charBank[info.avatar?.face] || charBank.teen, info.avatar || CUSTOM_DEFAULTS);
+    const nameplate = makeNameplateSprite(info.name || 'Friend', '#33d0ff');
+    ch.root.add(nameplate);
+    rp = {
+      id: info.id,
+      name: info.name || 'Friend',
+      avatar: info.avatar || { ...CUSTOM_DEFAULTS },
+      ch,
+      nameplate,
+      targetPos: new V(-2, world.getGroundHeight(-2, -2), -2),
+      targetYaw: 0,
+      anim: 'Idle',
+      drivingIdx: -1,
+      vTargetPos: new V(),
+      vTargetRot: new V(),
+      vSpeed: 0,
+      zone: 'City',
+    };
+    remotePlayers.set(info.id, rp);
+  }
+  if (info.name) {
+    rp.name = info.name;
+    rp.nameplate?.userData.updateLabel?.(rp.name, info.id === mp?.status.hostId ? '#ffd21f' : '#33d0ff');
+  }
+  if (info.avatar && JSON.stringify(info.avatar) !== JSON.stringify(rp.avatar)) {
+    rp.avatar = info.avatar;
+    const pos = rp.ch.root.position.clone();
+    const ry = rp.ch.root.rotation.y;
+    rp.ch.root.removeFromParent();
+    rp.ch = makeCharacter(charBank[info.avatar.face] || charBank.teen, info.avatar);
+    rp.ch.root.position.copy(pos);
+    rp.ch.root.rotation.y = ry;
+    rp.nameplate = makeNameplateSprite(rp.name, info.id === mp?.status.hostId ? '#ffd21f' : '#33d0ff');
+    rp.ch.root.add(rp.nameplate);
+  }
+  if (info.state) applyRemoteState(rp, info.state);
+}
+
+function applyRemoteState(rp, st) {
+  if (!rp || !st) return;
+  rp.targetPos.set(st.x || 0, st.y || 0, st.z || 0);
+  rp.targetYaw = st.ry || 0;
+  rp.anim = st.anim || 'Idle';
+  rp.inWater = !!st.inWater;
+  rp.zone = st.zone || 'FreeCity';
+  rp.drivingIdx = typeof st.drivingIdx === 'number' ? st.drivingIdx : -1;
+  if (rp.drivingIdx >= 0) {
+    rp.vTargetPos.set(st.vx || 0, st.vy || 0, st.vz || 0);
+    rp.vTargetRot.set(st.vpitch || 0, st.ry || 0, st.vroll || 0);
+    rp.vSpeed = st.vspeed || 0;
+  }
+}
+
+function removeRemotePlayer(id) {
+  const rp = remotePlayers.get(id);
+  if (!rp) return;
+  if (rp.drivingIdx >= 0 && vehicles[rp.drivingIdx]) {
+    if (vehicles[rp.drivingIdx].remoteDriver === rp.name) vehicles[rp.drivingIdx].remoteDriver = null;
+  }
+  rp.ch?.root?.removeFromParent();
+  remotePlayers.delete(id);
+}
+
+function updateRemotePlayers(dt) {
+  for (const v of vehicles) v.remoteDriver = null;
+  for (const rp of remotePlayers.values()) {
+    const k = Math.min(1, dt * 14);
+    if (rp.drivingIdx >= 0 && vehicles[rp.drivingIdx] && vehicles[rp.drivingIdx] !== driving) {
+      const v = vehicles[rp.drivingIdx];
+      v.remoteDriver = rp.name;
+      v.ai = null;
+      if (v.aiDriver) v.aiDriver.root.visible = false;
+      v.root.position.lerp(rp.vTargetPos, k);
+      v.root.rotation.y = turnTo(v.root.rotation.y, rp.vTargetRot.y, k);
+      v.root.rotation.x = THREE.MathUtils.lerp(v.root.rotation.x, rp.vTargetRot.x, k);
+      v.root.rotation.z = THREE.MathUtils.lerp(v.root.rotation.z, rp.vTargetRot.z, k);
+      v.speed = rp.vSpeed;
+      if (v.kind === 'heli' && v.rotorMain) {
+        v.rotorSpeed = 18;
+        v.rotorMain.rotation.y += 18 * dt;
+        if (v.rotorTail) v.rotorTail.rotation.x += 54 * dt;
+      }
+      const a = v.root.rotation.y, sf = Math.sin(a), cf = Math.cos(a), lat = v.seatLat || 0;
+      rp.ch.root.position.set(
+        v.root.position.x + sf * v.seatOffset + cf * lat,
+        v.root.position.y + v.seatHeight,
+        v.root.position.z + cf * v.seatOffset - sf * lat
+      );
+      rp.ch.root.rotation.y = a;
+      rp.ch.root.visible = v.kind !== 'plane' && v.half < 8;
+      setAnim(rp.ch, rp.anim);
+    } else {
+      rp.ch.root.visible = true;
+      rp.ch.root.position.lerp(rp.targetPos, k);
+      rp.ch.root.rotation.y = turnTo(rp.ch.root.rotation.y, rp.targetYaw, dt * 14);
+      setAnim(rp.ch, rp.anim);
+    }
+    rp.ch.mixer?.update(dt);
+  }
+}
+
+function renderMultiplayerUI() {
+  if (!mp) return;
+  const st = mp.status;
+  const inRoom = !!st.roomCode;
+  if ($('mpLobbyBox')) $('mpLobbyBox').style.display = inRoom ? 'none' : 'flex';
+  if ($('mpRoomBox')) $('mpRoomBox').style.display = inRoom ? 'flex' : 'none';
+  if ($('mpRoomCodeLbl')) $('mpRoomCodeLbl').textContent = st.roomCode || '------';
+  if ($('mpModeLbl')) $('mpModeLbl').textContent = st.mode === 'ws' ? 'Online Server' : 'Local Tab Sync';
+  if ($('mpPingLbl')) $('mpPingLbl').textContent = st.mode === 'ws' ? `${st.pingMs || 1}ms` : 'Local';
+  if ($('mpRoomPvp')) {
+    $('mpRoomPvp').checked = !!st.pvp;
+    $('mpRoomPvp').disabled = !st.isHost;
+  }
+  const count = 1 + remotePlayers.size;
+  if ($('mpCountLbl')) $('mpCountLbl').textContent = count;
+  if ($('mpBadge')) {
+    $('mpBadge').textContent = inRoom
+      ? `🌐 Room ${st.roomCode} · ${count} Player${count === 1 ? '' : 's'}${st.mode === 'ws' ? ` · ${st.pingMs || 1}ms` : ' · Local Tabs'}`
+      : '🌐 Solo · Play with Friends';
+  }
+  const roster = $('mpRoster');
+  if (roster) {
+    roster.innerHTML = '';
+    const addItem = (id, name, zone, isSelf) => {
+      const row = document.createElement('div');
+      row.className = 'mpPeer';
+      const crown = id === st.hostId ? '👑 ' : '';
+      const safeName = String(name || 'Player').replace(/</g, '&lt;');
+      const safeZone = String(zone || '').replace(/</g, '&lt;');
+      row.innerHTML = `<span>${crown}<b>${safeName}</b>${isSelf ? ' (You)' : ''} · <span style="color:#9ec5df">${safeZone}</span></span>`;
+      if (!isSelf) {
+        const tp = document.createElement('button');
+        tp.className = 'mBtn sec';
+        tp.style.padding = '3px 8px';
+        tp.style.fontSize = '11px';
+        tp.textContent = 'TP';
+        tp.onclick = () => {
+          const r = remotePlayers.get(id);
+          if (!r?.ch?.root?.position) return;
+          if (driving) { driving.speed = 0; driving = null; player.root.visible = gun.visible = true; updateEngineAudio(null); }
+          player.root.position.copy(r.ch.root.position).add(new V(1.6, 0.2, 1.6));
+          player.vy = 0; vel.set(0, 0, 0);
+          toggleMenu(false);
+          showToast(`Warped to ${r.name}!`, 1.8);
+        };
+        row.appendChild(tp);
+      }
+      roster.appendChild(row);
+    };
+    addItem(st.selfId, customProfile.name, $('zone')?.textContent || 'City', true);
+    for (const rp of remotePlayers.values()) addItem(rp.id, rp.name, rp.zone, false);
+  }
 }
 
 /* Main Loop */
@@ -2681,6 +3019,13 @@ function loop() {
     updateTrains(dt);
     updateDynProps(dt);
     updateNPCs(dt);
+  } else if ($('tab-char')?.classList.contains('act')) {
+    player?.mixer?.update(0.016);
+  }
+  updateRemotePlayers(Math.max(dt, 0.016));
+  if (mp?.status.roomCode && (netSendT -= Math.max(dt, 0.016)) <= 0) {
+    netSendT = 0.05; // 20 Hz state sync
+    mp.sendState(buildLocalNetState());
   }
   updateCamera(Math.max(dt, 0.016));
 
@@ -2731,25 +3076,25 @@ const CARS = [
   ['kit-roadside-americana-50d40c/pickup-truck.glb', 0x3ca0a0, -182, 12, -Math.PI / 2, 26, { seatLat: 0.35, seatOffset: 0.30, seatHeight: 0.22 }],
   ['kit-roadside-americana-50d40c/touring-motorcycle.glb', 0x444444, -146, -18, 0, 34, { mass: 0.4, seatLat: 0, seatOffset: -0.36, seatHeight: 0.30, seatAnim: 'MotoRide' }],
 
-  // Everyday NPC-Driven Civilian Traffic across ALL vehicle types (well separated in right-hand lanes!)
+  // Everyday NPC-Driven Civilian Traffic across ALL vehicle types (strictly on right-hand road lanes matching idx!)
   ['saloon-car-06e7d9-default/saloon-car-06e7d9.glb', 0xaa2222, 34.0, 14, 0, 28, { ai: { idx: 3, speed: 10.5 } }],
   ['saloon-car-06e7d9-default/saloon-car-06e7d9.glb', 0x3355aa, 40, -90.0, -Math.PI / 2, 28, { ai: { idx: 6, speed: 10 } }],
-  ['small-hatchback-car-7e8ab3-default/small-hatchback-car-7e8ab3.glb', 0x22aa66, 198.0, -30, 0, 24, { ai: { idx: 3, speed: 10.5, route: 'outer' } }],
-  ['trabant-601-style-east-04721c-default/trabant-601-style-east-04721c.glb', 0xd8c98a, 120, 110.0, -Math.PI / 2, 18, { ai: { idx: 5, speed: 9.5, route: 'outer' } }],
-  ['cairo-white-microbus-d1fd4f-default/cairo-white-microbus-d1fd4f.glb', 0xeeeeee, 140, -86.0, Math.PI / 2, 22, { seatLat: 0.36, seatOffset: 0.7, seatHeight: 0.20, ai: { idx: 2, speed: 10, route: 'outer' } }],
-  ['box-delivery-truck-4b4d0a-default/box-delivery-truck-4b4d0a.glb', 0xcccccc, 90.0, 0, 0, 20, { mass: 3.5, seatLat: 0.45, seatOffset: 2.0, seatHeight: 0.62, ai: { idx: 4, speed: 9 } }],
-  ['berlin-ivory-taxi-8b5577-default/berlin-ivory-taxi-8b5577.glb', 0xe8d9a0, -40, -10.0, -Math.PI / 2, 29, { ai: { idx: 10, speed: 11.5 } }],
+  ['small-hatchback-car-7e8ab3-default/small-hatchback-car-7e8ab3.glb', 0x22aa66, 242.0, -30, 0, 24, { ai: { idx: 2, speed: 10.5, route: 'outer' } }],
+  ['trabant-601-style-east-04721c-default/trabant-601-style-east-04721c.glb', 0xd8c98a, 120, 150.0, -Math.PI / 2, 18, { ai: { idx: 3, speed: 9.5, route: 'outer' } }],
+  ['cairo-white-microbus-d1fd4f-default/cairo-white-microbus-d1fd4f.glb', 0xeeeeee, 140, -86.0, Math.PI / 2, 22, { seatLat: 0.36, seatOffset: 0.7, seatHeight: 0.20, ai: { idx: 1, speed: 10, route: 'outer' } }],
+  ['box-delivery-truck-4b4d0a-default/box-delivery-truck-4b4d0a.glb', 0xcccccc, 94.0, 0, Math.PI, 20, { mass: 3.5, seatLat: 0.45, seatOffset: 2.0, seatHeight: 0.62, ai: { idx: 5, speed: 9 } }],
+  ['berlin-ivory-taxi-8b5577-default/berlin-ivory-taxi-8b5577.glb', 0xe8d9a0, -144, -10.0, -Math.PI / 2, 29, { ai: { idx: 8, speed: 11.5 } }],
   ['touring-motorcycle-3b1ad3-default/touring-motorcycle-3b1ad3.glb', 0x333333, 94.0, -50, Math.PI, 34, { mass: 0.4, seatLat: 0, seatOffset: -0.36, seatHeight: 0.30, seatAnim: 'MotoRide', ai: { idx: 5, speed: 12 } }],
-  ['shared-dockless-bicycle-57e1d1-default/shared-dockless-bicycle-57e1d1.glb', 0x33aa55, -62.0, 48, 0, 10, { mass: 0.25, seatLat: 0, seatOffset: -0.33, seatHeight: 0.14, seatAnim: 'BikeRide', ai: { idx: 16, speed: 7 } }],
+  ['shared-dockless-bicycle-57e1d1-default/shared-dockless-bicycle-57e1d1.glb', 0x33aa55, -62.0, 48, 0, 10, { mass: 0.25, seatLat: 0, seatOffset: -0.33, seatHeight: 0.14, seatAnim: 'BikeRide', ai: { idx: 15, speed: 7 } }],
 
   // Americana Desert NPC Traffic
-  ['kit-roadside-americana-50d40c/pickup-truck.glb', 0x3ca0a0, -170.0, 26, 0, 26, { seatLat: 0.35, seatOffset: 0.30, seatHeight: 0.22, ai: { idx: 1, speed: 11, route: 'amer' } }],
-  ['kit-roadside-americana-50d40c/tow-truck.glb', 0xc94038, -230.0, 20, Math.PI, 22, { mass: 2.5, seatLat: 0.38, seatOffset: 1.35, seatHeight: 0.35, ai: { idx: 3, speed: 9.5, route: 'amer' } }],
-  ['kit-roadside-americana-50d40c/semi-tractor.glb', 0xb83333, -195, -90.0, -Math.PI / 2, 22, { mass: 4.5, seatLat: 0.45, seatOffset: 0.95, seatHeight: 0.92, ai: { idx: 0, speed: 9, route: 'amer' } }],
+  ['kit-roadside-americana-50d40c/pickup-truck.glb', 0x3ca0a0, -170.0, -76, 0, 26, { seatLat: 0.35, seatOffset: 0.30, seatHeight: 0.22, ai: { idx: 1, speed: 11, route: 'amer' } }],
+  ['kit-roadside-americana-50d40c/tow-truck.glb', 0xc94038, -230.0, 20, Math.PI, 22, { mass: 2.5, seatLat: 0.38, seatOffset: 1.35, seatHeight: 0.35, ai: { idx: 7, speed: 9.5, route: 'amer' } }],
+  ['kit-roadside-americana-50d40c/semi-tractor.glb', 0xb83333, -195, -86.0, Math.PI / 2, 22, { mass: 4.5, seatLat: 0.45, seatOffset: 0.95, seatHeight: 0.92, ai: { idx: 0, speed: 9, route: 'amer' } }],
 
   // Rare Police Car & Rare City Bus (1 each, patrolling wide outer routes!)
-  ['police-patrol-car-1ad7b3-default/police-patrol-car-1ad7b3.glb', 0x2244aa, 198.0, 60, 0, 32, { ai: { idx: 1, speed: 11, isPolice: true, route: 'rare' } }],
-  ['paris-city-bus-c59063-default/paris-city-bus-c59063.glb', 0x2a8f6a, 54, 42.0, Math.PI / 2, 18, { mass: 4.5, seatLat: 0.55, seatOffset: 4.8, seatHeight: 0.72, ai: { idx: 4, speed: 8.5, isBus: true } }],
+  ['police-patrol-car-1ad7b3-default/police-patrol-car-1ad7b3.glb', 0x2244aa, 242.0, 60, 0, 32, { ai: { idx: 1, speed: 11, isPolice: true, route: 'rare' } }],
+  ['paris-city-bus-c59063-default/paris-city-bus-c59063.glb', 0x2a8f6a, 54, 42.0, Math.PI / 2, 18, { mass: 4.5, seatLat: 0.55, seatOffset: 4.8, seatHeight: 0.72, ai: { idx: 3, speed: 8.5, isBus: true } }],
 
   // Floating & Drivable Boats in Water (WATER_Y = -1.2) — moored cleanly alongside pontoons in open water!
   // Small cruisers inside Harbour (can sail underneath all 3 river bridges!)
@@ -2776,7 +3121,7 @@ const PEOPLE = [
 
 async function start() {
   const fetchJson = p => fetch(p).then(r => (r.ok ? r.json() : null)).catch(() => null);
-  const [dClip, rClip, builtWorld, playerGltf, metroGltf, officerMainGltf, officerPatrolGltf, ...carResults] = await Promise.all([
+  const [dClip, rClip, builtWorld, playerGltf, metroGltf, officerMainGltf, officerPatrolGltf, truckerGltf, farmGltf, ...carResults] = await Promise.all([
     fetchJson('main/assets/anim-driving.json'),
     fetchJson('main/assets/anim-ride.json'),
     buildWorld({ scene, load, prep }),
@@ -2784,11 +3129,27 @@ async function start() {
     load(M + 's-o-paulo-metro-a43124-default/s-o-paulo-metro-a43124.glb'),
     load(M + 'police-officer-base/police-officer-base.glb'),
     load(M + 'police-officer-1cc379/police-officer-1cc379.glb'),
+    load(AMER_KIT + 'trucker.glb'),
+    load(CITY_KIT + 'farm-worker-with-spade.glb'),
     ...CARS.map(async ([path, ...spec]) => [await load(M + path), spec]),
   ]);
   drivingJson = dClip;
   rideJson = rClip;
   const peopleEntries = (await Promise.all(PEOPLE.map(async p => ({ gltf: await load(`${M}${p.file}`), isFemale: p.isFemale, file: p.file })))).filter(e => e.gltf);
+  const byFile = key => peopleEntries.find(e => e.file.includes(key))?.gltf || null;
+  charBank = {
+    teen: playerGltf,
+    casual: byFile('man-walking'),
+    office: byFile('office-worker'),
+    woman: byFile('woman-with-shopping-bag'),
+    elderly: byFile('older-person-with-stick'),
+    elderlyWoman: byFile('elderly-woman'),
+    police: officerMainGltf,
+    police2: officerPatrolGltf,
+    uncle: byFile('singapore-uncle'),
+    trucker: truckerGltf,
+    farmWorker: farmGltf,
+  };
   const uncleEntry = peopleEntries.find(e => e.file.includes('singapore-uncle')) || peopleEntries[0];
   const officerEntry = officerMainGltf ? { gltf: officerMainGltf, isFemale: false } : peopleEntries[0];
   const officerPatrolEntry = officerPatrolGltf ? { gltf: officerPatrolGltf, isFemale: false } : officerEntry;
@@ -2837,9 +3198,12 @@ async function start() {
       document.querySelectorAll('.mTabs button, .mSec').forEach(el => el.classList.remove('act'));
       tabBtn.classList.add('act');
       $('tab-' + tabBtn.dataset.tab)?.classList.add('act');
+      $('menu')?.classList.toggle('charPreview', tabBtn.dataset.tab === 'char');
     };
   }
   $('menuBtn').onclick = () => toggleMenu();
+  $('mpBadge').onclick = () => toggleMenu(true, 'mp');
+  $('btnGoCustom').onclick = () => toggleMenu(true, 'char');
   $('btnPlay').onclick = () => { toggleMenu(false); renderer.domElement.requestPointerLock?.(); };
   $('btnRespawn').onclick = () => { toggleMenu(false); respawnAtHospital(); };
   $('btnWarp').onclick = () => {
@@ -2875,7 +3239,223 @@ async function start() {
   $('optSens').oninput = e => { cfg.sens = +e.target.value; $('lblSens').textContent = cfg.sens.toFixed(1); saveCfg(); };
   $('optCam').onchange = e => { freeCam = e.target.value === 'free'; if (!freeCam && player) yaw = player.root.rotation.y; };
 
-  toggleMenu(true); // Show Main Menu on start
+  // Character Customization Studio wiring (mix Face/Base, Skin, Eye, Hair, Hat, Facial Hair, Dress Top/Bottom/Shoes + Name)
+  const fillOpts = (id, entries) => {
+    const sel = $(id);
+    if (!sel) return;
+    sel.innerHTML = entries.map(([val, lbl]) => `<option value="${val}">${lbl}</option>`).join('');
+  };
+  const baseEntries = CHAR_BASES.map(c => [c.id, c.label]);
+  const capTitle = k => k[0].toUpperCase() + k.slice(1);
+  fillOpts('charFace', baseEntries);
+  fillOpts('charSkin', Object.keys(SKIN_PRESETS).map(k => [k, capTitle(k)]));
+  fillOpts('charEye', Object.keys(EYE_PRESETS).map(k => [k, capTitle(k)]));
+  fillOpts('charHair', [['none', 'None (Bald)'], ...baseEntries]);
+  fillOpts('charHairColor', Object.keys(HAIR_COLORS).map(k => [k, capTitle(k)]));
+  fillOpts('charHat', [
+    ['none', 'No Hat'],
+    ['teen', 'Streetwear Beanie'],
+    ['police', 'Police Chief Cap'],
+    ['police2', 'Patrol Officer Cap'],
+    ['elderly', 'Senior Flat Cap'],
+    ['elderlyWoman', 'Sun Hat'],
+    ['trucker', 'Trucker Cap'],
+  ]);
+  fillOpts('charFacial', [
+    ['none', 'Clean'],
+    ['sunglasses', 'Sunglasses'],
+    ['moustache', 'Moustache'],
+    ['beard', 'Full Beard'],
+    ['moustache_shades', 'Moustache + Shades'],
+    ['beard_shades', 'Full Beard + Shades'],
+  ]);
+  fillOpts('charTop', [['none', 'Shirtless'], ...baseEntries]);
+  fillOpts('charTopColor', Object.keys(CLOTH_COLORS).map(k => [k, capTitle(k)]));
+  fillOpts('charBottom', baseEntries);
+  fillOpts('charBottomColor', Object.keys(CLOTH_COLORS).map(k => [k, capTitle(k)]));
+  fillOpts('charShoes', baseEntries);
+
+  const syncCustomUI = () => {
+    $('mpName').value = customProfile.name || 'Player';
+    $('charName').value = customProfile.name || 'Player';
+    for (const [id, key] of [
+      ['charFace', 'face'], ['charSkin', 'skin'], ['charEye', 'eye'],
+      ['charHair', 'hair'], ['charHairColor', 'hairColor'],
+      ['charHat', 'hat'], ['charFacial', 'facial'],
+      ['charTop', 'top'], ['charTopColor', 'topColor'],
+      ['charBottom', 'bottom'], ['charBottomColor', 'bottomColor'],
+      ['charShoes', 'shoes'],
+    ]) {
+      if ($(id)) $(id).value = customProfile[key] || CUSTOM_DEFAULTS[key];
+    }
+  };
+  syncCustomUI();
+
+  const onNameChange = val => {
+    customProfile.name = (val || 'Player').trim().slice(0, 18) || 'Player';
+    $('mpName').value = customProfile.name;
+    $('charName').value = customProfile.name;
+    saveCustomProfile();
+    if (mp?.status.roomCode) mp.sendProfile(customProfile.name, customProfile);
+    renderMultiplayerUI();
+  };
+  $('mpName').oninput = e => { customProfile.name = e.target.value.slice(0, 18); $('charName').value = customProfile.name; };
+  $('mpName').onchange = e => onNameChange(e.target.value);
+  $('charName').oninput = e => { customProfile.name = e.target.value.slice(0, 18); $('mpName').value = customProfile.name; };
+  $('charName').onchange = e => onNameChange(e.target.value);
+
+  for (const [id, key] of [
+    ['charFace', 'face'], ['charSkin', 'skin'], ['charEye', 'eye'],
+    ['charHair', 'hair'], ['charHairColor', 'hairColor'],
+    ['charHat', 'hat'], ['charFacial', 'facial'],
+    ['charTop', 'top'], ['charTopColor', 'topColor'],
+    ['charBottom', 'bottom'], ['charBottomColor', 'bottomColor'],
+    ['charShoes', 'shoes'],
+  ]) {
+    $(id).onchange = e => {
+      customProfile[key] = e.target.value;
+      saveCustomProfile();
+      rebuildPlayerAppearance();
+    };
+  }
+  $('btnCharMatch').onclick = () => {
+    const b = customProfile.face || 'teen';
+    Object.assign(customProfile, { hair: b, hat: b, top: b, bottom: b, shoes: b, hairColor: 'original', topColor: 'original', bottomColor: 'original' });
+    syncCustomUI(); saveCustomProfile(); rebuildPlayerAppearance();
+  };
+  $('btnCharRand').onclick = () => {
+    const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+    const ids = CHAR_BASES.map(c => c.id);
+    Object.assign(customProfile, {
+      face: pick(ids),
+      skin: pick(Object.keys(SKIN_PRESETS)),
+      eye: pick(Object.keys(EYE_PRESETS)),
+      hair: pick(['none', ...ids]),
+      hairColor: pick(Object.keys(HAIR_COLORS)),
+      hat: pick(['none', 'none', 'teen', 'police', 'police2', 'elderly', 'elderlyWoman', 'trucker']),
+      facial: pick(['none', 'none', 'sunglasses', 'moustache', 'beard', 'moustache_shades', 'beard_shades']),
+      top: pick(ids),
+      topColor: pick(Object.keys(CLOTH_COLORS)),
+      bottom: pick(ids),
+      bottomColor: pick(Object.keys(CLOTH_COLORS)),
+      shoes: pick(ids),
+    });
+    syncCustomUI(); saveCustomProfile(); rebuildPlayerAppearance();
+  };
+  $('btnCharReset').onclick = () => {
+    Object.assign(customProfile, { ...CUSTOM_DEFAULTS, name: customProfile.name });
+    syncCustomUI(); saveCustomProfile(); rebuildPlayerAppearance();
+  };
+
+  // Multiplayer Room Client & Events
+  mp = createMultiplayerClient({
+    onJoined(info) {
+      for (const id of [...remotePlayers.keys()]) removeRemotePlayer(id);
+      for (const p of info.players || []) spawnOrUpdateRemotePlayer(p);
+      renderMultiplayerUI();
+      addChatLine('', `Joined room ${info.roomCode} (${info.mode === 'ws' ? 'Online Server' : 'Local Tabs'})`, true);
+      showToast(`🌐 Joined Room ${info.roomCode}!`, 2.4);
+    },
+    onLeft() {
+      for (const id of [...remotePlayers.keys()]) removeRemotePlayer(id);
+      $('chatWrap')?.classList.remove('show');
+      renderMultiplayerUI();
+    },
+    onDisconnected() {
+      for (const id of [...remotePlayers.keys()]) removeRemotePlayer(id);
+      renderMultiplayerUI();
+      showToast('Disconnected from room server', 2.4);
+    },
+    onError(msg) { showToast(msg, 3.0); },
+    onPing() { renderMultiplayerUI(); },
+    onPlayerJoined(p) {
+      spawnOrUpdateRemotePlayer(p);
+      renderMultiplayerUI();
+      addChatLine('', `${p.name || 'Friend'} joined the room`, true);
+      showToast(`👋 ${p.name || 'Friend'} joined!`, 2.0);
+    },
+    onPlayerLeft(id, name) {
+      removeRemotePlayer(id);
+      renderMultiplayerUI();
+      addChatLine('', `${name || 'Friend'} left the room`, true);
+    },
+    onHostChanged(hid, hName) {
+      renderMultiplayerUI();
+      addChatLine('', `${hName || 'Player'} is now room host`, true);
+    },
+    onSettings(s) {
+      renderMultiplayerUI();
+      addChatLine('', `Room PvP: ${s.pvp ? 'ON' : 'OFF'}`, true);
+    },
+    onPlayerProfile(id, name, avatar) {
+      spawnOrUpdateRemotePlayer({ id, name, avatar });
+      renderMultiplayerUI();
+    },
+    onState(id, st) {
+      const rp = remotePlayers.get(id);
+      if (rp) applyRemoteState(rp, st);
+    },
+    onShoot(m) {
+      const at = new V(m.ox, m.oy, m.oz);
+      const hp = new V(m.hx, m.hy, m.hz);
+      play('gunshot', 0.4, at);
+      spawnParticle(hp, m.hitId ? 0xaa1111 : 0xffcc55, 0.14, 1.5, 0.35, 2.5);
+      if (m.hitId && m.hitId === mp.status.selfId && m.dmg > 0) damagePlayer(m.dmg);
+    },
+    onChat(m) { addChatLine(m.name, m.text, false); },
+  });
+
+  $('btnCreateRoom').onclick = () => mp.createRoom({
+    name: customProfile.name || 'Player',
+    avatar: customProfile,
+    state: buildLocalNetState(),
+    pvp: $('mpPvpOpt')?.checked,
+    serverUrl: $('mpServerUrl')?.value.trim(),
+  });
+  $('btnJoinRoom').onclick = () => mp.joinRoom({
+    roomCode: $('mpJoinCode')?.value,
+    name: customProfile.name || 'Player',
+    avatar: customProfile,
+    state: buildLocalNetState(),
+    serverUrl: $('mpServerUrl')?.value.trim(),
+  });
+  $('btnLeaveRoom').onclick = () => mp.leaveRoom();
+  $('btnCopyInvite').onclick = () => {
+    const code = mp.status.roomCode;
+    if (!code) return;
+    const url = `${location.origin}${location.pathname}?room=${code}`;
+    navigator.clipboard?.writeText(url).catch(() => {});
+    showToast(`Copied invite link for Room ${code}!`, 2.2);
+  };
+  $('mpRoomPvp').onchange = e => mp.setPvp(e.target.checked);
+  const sendMenuChat = () => {
+    const inp = $('mpMenuChatIn');
+    if (!inp?.value.trim()) return;
+    mp.sendChat(inp.value);
+    inp.value = '';
+  };
+  $('btnMenuChat').onclick = sendMenuChat;
+  $('mpMenuChatIn').onkeydown = e => { if (e.key === 'Enter') sendMenuChat(); };
+  $('chatIn').onkeydown = e => {
+    if (e.key === 'Enter') {
+      const ci = $('chatIn');
+      if (ci.value.trim()) mp.sendChat(ci.value);
+      ci.value = '';
+      ci.classList.remove('open');
+      ci.blur();
+      renderer.domElement.requestPointerLock?.();
+    }
+  };
+  renderMultiplayerUI();
+
+  // Open Friends / Room tab automatically if launched via ?room=CODE invite URL
+  const inviteRoom = new URLSearchParams(location.search).get('room');
+  if (inviteRoom && $('mpJoinCode')) {
+    $('mpJoinCode').value = inviteRoom.toUpperCase();
+    toggleMenu(true, 'mp');
+  } else {
+    toggleMenu(true); // Show Main Menu on start
+  }
   loop();
 }
 start();

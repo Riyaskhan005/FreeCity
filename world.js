@@ -441,15 +441,15 @@ export async function buildWorld({ scene, load, prep }) {
 
   /* 2. Ground Pads for Extended Districts (well below 0.132 roads to eliminate any Z-fighting) */
   addPad(14, -104, 168, 84, 0.095, 0x7e8e5c);     // North Downtown & Plaza (wide roadside margin)
-  addPad(156, -12, 196, 268, 0.095, 0x7c8a5a);    // East Airport, East Outer Loop & MCP Expansion (beyond x=240!)
+  addPad(176, 16, 232, 324, 0.095, 0x7c8a5a);    // East Airport, East Horizon Blvd (x=244) & MCP Expansion
   addPad(14, 94, 164, 44, 0.095, 0x849858);       // South Suburbs & Rail corridor
-  addPad(92, 118, 256, 76, 0.095, 0x7e8e5c);      // South-East Civic District (Hospital, Police Station, East Loop)
-  addPad(-34, 126, 72, 52, 0.095, 0x7e8e5c);      // South-West roadside apron linking Pier Road to Hospital Ave
+  addPad(96, 134, 324, 108, 0.095, 0x7e8e5c);     // South-East Civic Ring (z=112..152, Hospital, Police, Estates)
+  addPad(-34, 134, 72, 68, 0.095, 0x7e8e5c);      // South-West roadside apron linking Pier Road to Civic Ring
   addPad(-56, 20, 24, 212, 0.095, 0x7e7d78);      // West Harbour Quay Apron extended North & South past Ferry Pier
   addPad(16, 53, 128, 70, 0.095, 0x849858);       // Fill the inland city basin without covering the harbour
   addPad(14, -22, 134, 92, 0.095, 0x849858);      // Fill ALL Downtown City terrain holes (z=-68..24)
   // One continuous solid Americana Desert pad (eliminates the water trench between North, South, and West desert!)
-  addPad(-204, -4, 136, 248, 0.095, 0xcea070);
+  addPad(-210, -4, 152, 260, 0.095, 0xcea070);
   // Concrete taxiway apron connecting Airport Road (116,48) seamlessly onto the runway
   const taxiPad = new THREE.Mesh(new THREE.BoxGeometry(22, 0.08, 32), new THREE.MeshStandardMaterial({ color: 0x4b5056, roughness: 0.9 }));
   taxiPad.position.set(121, 0.125, 48);
@@ -516,9 +516,12 @@ export async function buildWorld({ scene, load, prep }) {
       if (isAmer && name === 'box-trailer' && Math.abs(obj.position.x - 14) < 4 && Math.abs(obj.position.z - (-17.8)) < 4) continue;
       // Skip City objects sitting on extended roads & new residential streets (z=24, x=-36, z=72, z=40)
       if (!isAmer && name === 'open-machine-shed' && Math.abs(obj.position.x - 46.5) < 2 && Math.abs(obj.position.z - 41.5) < 2) continue;
+      if (!isAmer && name === 'single-track-lane-tile' && Math.abs(obj.position.x - 36) < 2 && Math.abs(obj.position.z - 42) < 3) continue;
+      if (!isAmer && name === 'allotment-plot-tile' && obj.position.z > 19) continue;
       if (!isAmer && name === 'round-hay-bale' && (obj.position.z > 67 || (Math.abs(obj.position.x - (-12)) < 9 && obj.position.z > 62))) continue;
       if (!isAmer && name === 'orchard-fruit-tree' && obj.position.z > 66.5) continue;
-      if (!isAmer && name === 'grazing-cow' && obj.position.z > 66.5) continue;
+      if (!isAmer && name === 'grazing-cow' && (obj.position.z > 66.5 || (obj.position.x > -39 && obj.position.x < -21 && obj.position.z > 22 && obj.position.z < 37))) continue;
+      if (!isAmer && name === 'grazing-sheep' && obj.position.x < -31.5 && obj.position.z > 38 && obj.position.z < 55) continue;
       if (!isAmer && name === 'contemporary-street-lamp' && Math.abs(obj.position.x - 32.5) < 1 && obj.position.z > 0 && obj.position.z < 30) continue;
       if (!isAmer && name === 'hedgerow-run' && obj.position.x > 22 && obj.position.x < 30 && Math.abs(obj.position.z - 41.4) < 1.2) continue;
       if (!isAmer && name === 'hedgerow-run' && obj.position.x > -46 && obj.position.x < -29 && obj.position.z > 24 && obj.position.z < 40) continue;
@@ -603,23 +606,55 @@ export async function buildWorld({ scene, load, prep }) {
         }
       }
 
+      const flattenTerrain = name === 'generic-world-city-and-countryside-terrain' || name === 'roadside-americana-terrain';
       obj.traverse(o => {
         if (!o.isMesh || !o.geometry) return;
         const src = Array.isArray(o.material) ? o.material[0] : o.material;
         if (!src || !src.color) return;
+        let srcGeo = o.geometry;
+        if (flattenTerrain && srcGeo.attributes?.position) {
+          const flatGeo = srcGeo.clone();
+          const pos = flatGeo.attributes.position;
+          const invM = o.matrixWorld.clone().invert();
+          const wp = new V();
+          let changed = false;
+          for (let i = 0; i < pos.count; i++) {
+            wp.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+            if (wp.y <= 0.095) continue;
+            const clamp = !isAmer
+              ? (wp.x > -64 && wp.x < 72 && wp.z > -80 && wp.z < 80)
+              : ((Math.abs(wp.z - (-8)) < 6.5 && wp.x > -246 && wp.x < -134) ||
+                 Math.abs(wp.z - (-88)) < 5.5 || Math.abs(wp.z - (-64)) < 5.5 ||
+                 Math.abs(wp.z - 48) < 5.5 || Math.abs(wp.z - 80) < 5.5 ||
+                 Math.abs(wp.x - (-232)) < 5.5 || Math.abs(wp.x - (-168)) < 5.5);
+            if (clamp) {
+              wp.y = 0.095;
+              wp.applyMatrix4(invM);
+              pos.setXYZ(i, wp.x, wp.y, wp.z);
+              changed = true;
+            }
+          }
+          if (changed) {
+            pos.needsUpdate = true;
+            flatGeo.computeVertexNormals();
+            flatGeo.computeBoundingBox();
+            flatGeo.computeBoundingSphere();
+            srcGeo = flatGeo;
+          }
+        }
         if (isGround && name !== 'cattle-grid') {
-          const gm = new THREE.Mesh(o.geometry, src);
+          const gm = new THREE.Mesh(srcGeo, src);
           gm.matrixWorld.copy(o.matrixWorld);
           groundMeshes.push(gm);
           landMeshes.push(gm);
         } else if (isRoofable) {
-          const rm = new THREE.Mesh(o.geometry, src);
+          const rm = new THREE.Mesh(srcGeo, src);
           rm.matrixWorld.copy(o.matrixWorld);
           roofMeshes.push(rm);
         }
         const key = makeMaterialKey(src);
         if (!mats.has(key)) mats.set(key, src);
-        const g = extractFlatGeo(o.geometry, o.matrixWorld);
+        const g = extractFlatGeo(srcGeo, o.matrixWorld);
         const c = new THREE.Box3().setFromObject(o).getCenter(new V());
         const chunk = key + '|' + Math.floor(c.x / 56) + ',' + Math.floor(c.z / 56);
         if (!groups.has(chunk)) groups.set(chunk, { key, list: [] });
@@ -890,24 +925,42 @@ export async function buildWorld({ scene, load, prep }) {
   placeRoad('crossroads', -12, -88, 0);
   placeRoad('bend', -60, -88, 0);
   for (const x of [-52, -44, -36, -28, -20, -4, 4, 12, 20, 28, 36, 44, 52, 60, 68, 76, 84]) placeRoad('straight', x, -88, 90);
-  placeRoad('t-junction', 92, -88, 180);
-  // New East Outer Boulevard Loop extending the city east around the Airport (x = 92 -> 196 -> 92)
-  for (let x = 100; x <= 188; x += 8) placeRoad('straight', x, -88, 90);
-  placeRoad('bend', 196, -88, -90);
+  placeRoad('t-junction', 92, -88, -90);
+  // Extended North Blvd & Far-East Horizon Loop (x = 92 -> 196 -> 244)
+  for (let x = 100; x <= 236; x += 8) if (x !== 196) placeRoad('straight', x, -88, 90);
+  placeRoad('t-junction', 196, -88, -90);
+  placeRoad('bend', 244, -88, -90);
   for (let z = -80; z <= 32; z += 8) placeRoad('straight', 196, z, 0);
-  placeRoad('bend', 196, 40, 180);
+  placeRoad('crossroads', 196, 40, 0);
+  for (let z = 48; z <= 144; z += 8) if (z !== 112) placeRoad('straight', 196, z, 0);
+  placeRoad('crossroads', 196, 112, 0);
+  placeRoad('t-junction', 196, 152, 90);
+  // Far-East Horizon Blvd (x = 244, z = -88..152) + East Cross-Lane (x = 220, z = 40..152)
+  for (let z = -80; z <= 144; z += 8) if (z !== 40 && z !== 112) placeRoad('straight', 244, z, 0);
+  placeRoad('t-junction', 244, 40, 180);
+  placeRoad('t-junction', 244, 112, 180);
+  placeRoad('bend', 244, 152, 180);
+  for (let x = 204; x <= 236; x += 8) if (x !== 220) placeRoad('straight', x, 40, 90);
+  placeRoad('t-junction', 220, 40, -90);
+  for (let z = 48; z <= 144; z += 8) if (z !== 112) placeRoad('straight', 220, z, 0);
+  placeRoad('crossroads', 220, 112, 0);
+  placeRoad('t-junction', 220, 152, 90);
+  // East Airport Ave (z = 40, x = 92..196)
   for (let x = 100; x <= 188; x += 8) placeRoad('straight', x, 40, 90);
-  // South Avenue extension (x = -12, z = 48..104, crossroads at z = 72) + West turn to Outer Ocean Ferry Pier (-60, 112)
-  for (const z of [48, 56, 64, 80, 88, 96, 104]) placeRoad('straight', -12, z, 0);
+  // South Avenue extension (x = -12, z = 48..144) + Civic Ring Road (z = 152) + Hospital-Police Blvd (x = 52)
+  for (const z of [48, 56, 64, 80, 88, 96, 104, 120, 128, 136, 144]) placeRoad('straight', -12, z, 0);
   placeRoad('t-junction', -12, 24, 180);
   placeRoad('crossroads', -12, 72, 0);
-  placeRoad('t-junction', -12, 112, 180);
+  placeRoad('crossroads', -12, 112, 0);
+  placeRoad('bend', -12, 152, 90);
   for (const x of [-20, -28, -36, -44, -52]) placeRoad('straight', x, 112, 90);
-  placeRoad('bend', -60, 112, -180);
-  // New South Boulevard Loop connecting Central Ave (-12,112) -> Hospital & Police Station -> East Outer Blvd (196,40)
-  for (let x = -4; x <= 188; x += 8) placeRoad('straight', x, 112, 90);
-  placeRoad('bend', 196, 112, 180);
-  for (let z = 48; z <= 104; z += 8) placeRoad('straight', 196, z, 0);
+  placeRoad('bend', -60, 112, 90);
+  // South Boulevard (z = 112, x = -12..244) & South Civic Rear Blvd (z = 152, x = -12..244)
+  for (let x = -4; x <= 236; x += 8) if (x !== 52 && x !== 92 && x !== 196 && x !== 220) placeRoad('straight', x, 112, 90);
+  placeRoad('t-junction', 52, 112, -90);
+  for (const z of [120, 128, 136, 144]) placeRoad('straight', 52, z, 0);
+  placeRoad('t-junction', 52, 152, 90);
+  for (let x = -4; x <= 236; x += 8) if (x !== 52 && x !== 92 && x !== 196 && x !== 220) placeRoad('straight', x, 152, 90);
 
   // Neighborhood Streets directly serving residential houses & inner blocks:
   // 1. West Residential Ave (z = 24, x = -60..-12) & Residential Lane (x = -36, z = 24..72)
@@ -942,17 +995,23 @@ export async function buildWorld({ scene, load, prep }) {
   placeRoad('straight', 36, 32, 0);
   placeRoad('bend', 36, 40, 90);
   for (const x of [44, 52, 60, 68, 76, 84]) placeRoad('straight', x, 40, 90);
-  placeRoad('t-junction', 92, 40, 180);
-  // East Airport Perimeter Road along x = 92, turning east onto the runway apron
+  placeRoad('crossroads', 92, 40, 0);
+  // East Airport Perimeter Road & South Civic Link along x = 92 (z = -80..152)
   for (let z = -80; z <= 32; z += 8) placeRoad('straight', 92, z, 0);
-  placeRoad('bend', 92, 48, 90);
+  placeRoad('t-junction', 92, 48, 0);
   for (const x of [100, 108, 116]) placeRoad('straight', x, 48, 90);
+  for (let z = 56; z <= 144; z += 8) if (z !== 72 && z !== 112) placeRoad('straight', 92, z, 0);
+  placeRoad('crossroads', 92, 112, 0);
+  placeRoad('t-junction', 92, 152, 90);
   // Waterfront Quay Road along x = -60 (continuous CLOSED loop from z = -80 all the way to z = 104!)
   for (let z = -80; z <= 104; z += 8) if (z !== -8 && z !== 24 && z !== 72) placeRoad('straight', -60, z, 0);
 
-  // Americana Desert Perimeter Road Loop + Desert Homes Cross-Street (z = 48)
+  // Americana Desert Perimeter Road Loop + Desert North Street (z = -64) + Desert Homes Cross-Street (z = 48)
   for (const z of [32, 40, 56, 64, 72]) placeRoad('straight', -168, z, 0);
-  for (const z of [-56, -64, -72, -80]) placeRoad('straight', -168, z, 0);
+  for (const z of [-56, -72, -80]) placeRoad('straight', -168, z, 0);
+  placeRoad('t-junction', -232, -64, 0);
+  for (const x of [-224, -216, -208, -200, -192, -184, -176]) placeRoad('straight', x, -64, 90);
+  placeRoad('t-junction', -168, -64, 180);
   placeRoad('t-junction', -232, 48, 0);
   for (const x of [-224, -216, -208, -200, -192, -184, -176]) placeRoad('straight', x, 48, 90);
   placeRoad('crossroads', -168, 48, 0);
@@ -968,7 +1027,7 @@ export async function buildWorld({ scene, load, prep }) {
   }
   placeRoad('bend', -232, 80, 90);
   placeRoad('bend', -232, -88, 0);
-  for (let z = -80; z <= 72; z += 8) if (z !== 48) placeRoad('straight', -232, z, 0);
+  for (let z = -80; z <= 72; z += 8) if (z !== 48 && z !== -64) placeRoad('straight', -232, z, 0);
 
   /* West Harbour Quay Walls, Floating Pontoons, Lighthouse, Warehouses, Cranes, Buoys */
   for (let z = 6; z <= 64; z += 4) placeExt('quay', -63, 0.1, z, -90, { addGround: true, addLand: true, addCollider: false });
@@ -1006,7 +1065,7 @@ export async function buildWorld({ scene, load, prep }) {
   placeExt('container', -47, 2.72, -50, 0, { addCollider: false });
   placeExt('container', -44, 0.13, -50, 0, { addCollider: true, sound: 'hit_metal' });
   placeExt('fishTub', -53, 0.13, 12, 0, { addCollider: true, sound: 'hit_wood' });
-  placeExt('fishTub', -53, 0.13, 28, 90, { addCollider: true, sound: 'hit_wood' });
+  placeExt('fishTub', -53, 0.13, 120, 90, { addCollider: true, sound: 'hit_wood' });
 
   // Floating Mooring Buoys in the channel
   for (const [bx, bz] of [[-78, -32], [-122, 18], [-82, 42], [-124, -46]]) {
@@ -1158,8 +1217,8 @@ export async function buildWorld({ scene, load, prep }) {
 
   // 1. Downtown Corner Café (open lot on North Blvd, clear of all buildings!)
   addEnterableInterior({ name: 'Downtown Café (Inside)', cx: 14, cz: -74, w: 10, d: 8, h: 4.0, doorSide: 'north', doorW: 3.0, wallColor: 0xf1e6d2, floorColor: 0x7b634b, accentColor: 0xb85a3a });
-  // 2. Harbour Boathouse Office (walk in from West Quay!)
-  addEnterableInterior({ name: 'Harbour Boathouse (Inside)', cx: -48, cz: 22, w: 8, d: 9, h: 4.2, doorSide: 'west', doorW: 3.2, wallColor: 0xdce4ea, floorColor: 0x625a4f, accentColor: 0x2c6d92 });
+  // 2. Harbour Boathouse Office (South Ferry Quay apron, clear of z=24 residential road)
+  addEnterableInterior({ name: 'Harbour Boathouse (Inside)', cx: -48, cz: 126, w: 8, d: 9, h: 4.2, doorSide: 'west', doorW: 3.2, wallColor: 0xdce4ea, floorColor: 0x625a4f, accentColor: 0x2c6d92 });
   // 3. Airport Terminal Lounge (walk in from Airport Apron!)
   addEnterableInterior({ name: 'Airport Terminal Lounge (Inside)', cx: 108, cz: 16, w: 10, d: 12, h: 4.6, doorSide: 'east', doorW: 3.8, wallColor: 0xe9eef2, floorColor: 0x5c6873, accentColor: 0x255b8a });
   // 4. Register Americana existing open interiors so HUD recognizes them
@@ -1707,7 +1766,7 @@ export async function buildWorld({ scene, load, prep }) {
   placeExt('aptTower', 116, 0.13, 132, 0, { addCollider: true });
   placeExt('officeBlock', 148, 0.13, 132, 0, { addCollider: true });
   placeExt('house', 176, 0.13, 130, 0, { addCollider: true });
-  for (const x of [0, 12, 44, 62, 92, 132, 162]) {
+  for (const x of [0, 12, 40, 62, 102, 132, 162]) {
     placeExt('lamp', x, 0.13, 118, 0, { isDyn: true });
     placeExt('tree', x + 5, 0.13, 119, 0, { addCollider: true, sound: 'hit_tree' });
   }
@@ -1725,18 +1784,38 @@ export async function buildWorld({ scene, load, prep }) {
   placeExt('pave', -30, GROUND_Y, 44, 0, { addGround: true, addLand: true });
   placeExt('pave', -30, GROUND_Y, 56, 0, { addGround: true, addLand: true });
 
-  /* Fill Americana South Desert so it looks alive instead of flat empty sand */
+  /* Expanded Far-East Suburbs & Horizon District (x = 200..240) + South Civic Estates */
+  placeExt('mcpOsaka', 214, 0.13, -74, 0, { addCollider: true });
+  placeExt('house', 232, 0.13, -74, 0, { addCollider: true });
+  placeExt('house', 212, 0.13, 22, 180, { addCollider: true });
+  placeExt('terrace', 228, 0.13, 22, 180, { addCollider: true });
+  placeExt('house', 208, 0.13, 60, -90, { addCollider: true });
+  placeExt('house', 208, 0.13, 86, -90, { addCollider: true });
+  placeExt('terrace', 232, 0.13, 60, 90, { addCollider: true });
+  placeExt('house', 232, 0.13, 86, 90, { addCollider: true });
+  placeExt('terrace', 208, 0.13, 132, -90, { addCollider: true });
+  placeExt('house', 232, 0.13, 132, 90, { addCollider: true });
+  placeExt('carPark', 172, 0.13, 66, 0, { addCollider: true });
+  for (const lz of [-54, 8, 72, 132]) {
+    placeExt('lamp', 238, 0.13, lz, 0, { isDyn: true });
+    placeExt('tree', 202, 0.13, lz + 4, 0, { addCollider: true, sound: 'hit_tree' });
+  }
+
+  /* Fill Americana North & South Desert along z = -64 and z = 48 streets */
+  placeExt('house', -214, 0.13, -76, 0, { addCollider: true });
+  placeExt('mcpOsaka', -192, 0.13, -75, 0, { addCollider: true });
   placeExt('house', -196, 0.13, 60, 0, { addCollider: true });
   placeExt('terrace', -214, 0.13, 60, 0, { addCollider: true });
   placeExt('shed', -144, 0.13, 58, -90, { addCollider: true });
   placeExt('petrol', -152, 0.13, 34, 90, { addCollider: false });
   for (const lx of [-184, -208, -224]) {
     placeExt('lamp', lx, 0.13, 53, 0, { isDyn: true });
+    placeExt('lamp', lx, 0.13, -69, 0, { isDyn: true });
     placeExt('tree', lx + 6, 0.13, 72, 0, { addCollider: true, sound: 'hit_tree' });
   }
 
   /* Level crossing warning signs */
-  for (const [sx, sz] of [[-17, -100], [-7, -108], [-17, 100], [-7, 92], [75, -13], [85, -3]]) {
+  for (const [sx, sz] of [[-17, -100], [-7, -108], [-17, 100], [-7, 92], [47, 92], [57, 100], [75, -13], [85, -3], [75, 35], [85, 45], [75, 67], [85, 77]]) {
     placeExt('sign', sx, 0.13, sz, 0, { addCollider: true, sound: 'hit_sign' });
   }
 
