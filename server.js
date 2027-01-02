@@ -230,6 +230,11 @@ function handleMessage(client, msg) {
 
 const server = http.createServer((req, res) => {
   const urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+  if (urlPath === '/healthz') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify({ ok: true, rooms: rooms.size, uptime: Math.round(process.uptime()) }));
+    return;
+  }
   if (urlPath === '/api/rooms') {
     const summary = [...rooms.values()].map(r => ({
       code: r.code,
@@ -241,29 +246,59 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  let filePath = path.join(ROOT, urlPath === '/' ? 'index.html' : urlPath);
-  if (!filePath.startsWith(ROOT)) {
+  let filePath = path.resolve(ROOT, '.' + (urlPath === '/' ? '/index.html' : urlPath));
+  const rel = path.relative(ROOT, filePath);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
     res.writeHead(403);
     res.end('Forbidden');
     return;
   }
   fs.stat(filePath, (err, st) => {
-    if (!err && st.isDirectory()) filePath = path.join(filePath, 'index.html');
-    fs.readFile(filePath, (readErr, data) => {
-      if (readErr) {
-        res.writeHead(404);
-        res.end('Not found');
-        return;
-      }
-      const ext = path.extname(filePath).toLowerCase();
-      res.writeHead(200, {
-        'Content-Type': MIME[ext] || 'application/octet-stream',
-        'Cache-Control': 'no-store',
+    if (err) {
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
+    if (st.isDirectory()) {
+      filePath = path.join(filePath, 'index.html');
+      return fs.stat(filePath, (err2, st2) => {
+        if (err2 || !st2.isFile()) {
+          res.writeHead(404);
+          res.end('Not found');
+          return;
+        }
+        sendFile(req, res, filePath, st2);
       });
-      res.end(data);
-    });
+    }
+    if (!st.isFile()) {
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
+    sendFile(req, res, filePath, st);
   });
 });
+
+const ASSET_CACHE_RE = /\.(glb|gltf|wav|mp3|png|jpg|jpeg|svg|webp)$/i;
+function sendFile(req, res, filePath, st) {
+  const ext = path.extname(filePath).toLowerCase();
+  const cacheControl = ASSET_CACHE_RE.test(ext) ? 'public, max-age=86400' : 'no-cache';
+  res.writeHead(200, {
+    'Content-Type': MIME[ext] || 'application/octet-stream',
+    'Content-Length': st.size,
+    'Cache-Control': cacheControl,
+  });
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
+  const stream = fs.createReadStream(filePath);
+  stream.on('error', () => {
+    if (!res.headersSent) res.writeHead(500);
+    res.end();
+  });
+  stream.pipe(res);
+}
 
 server.on('upgrade', (req, socket) => {
   const key = req.headers['sec-websocket-key'];

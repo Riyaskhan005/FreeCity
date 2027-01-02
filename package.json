@@ -1,0 +1,13 @@
+{
+  "name": "freecity-extended",
+  "version": "1.0.0",
+  "description": "FreeCity Extended 3D Open-World Multiplayer WebGL Game",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "check": "node --check server.js && node --check world.js && node --check game.js && node --check avatar.js && node --check mp.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
