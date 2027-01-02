@@ -17,7 +17,7 @@ const DEG = Math.PI / 180;
 const V = THREE.Vector3;
 
 /* Dynamic prop matching & sound selection */
-const DYN_RE = /(^|-)(litter-bin|bollard|road-sign-post|traffic-light-pole|park-bench|recycling-bank-bin|fish-tub-stack|round-hay-bale|tumbleweed|tyre-stack|oil-can-rack|ice-chest|motel-shell-chair|pool-lounger|fruit-stand|creosote-bush|mileage-sign-post|speed-limit-sign|route-shield-sign|reflector-post-run|air-water-post|soda-vending-machine|pay-phone-booth|parked-bicycle|barrel|cone|hydrant)(-|$)/;
+const DYN_RE = /(^|-)(litter-bin|bollard|road-sign-post|traffic-light-pole|contemporary-street-lamp|street-lamp|lamp-post|lamppost|parking-meter|park-bench|recycling-bank-bin|fish-tub-stack|round-hay-bale|tumbleweed|tyre-stack|oil-can-rack|ice-chest|motel-shell-chair|pool-lounger|fruit-stand|creosote-bush|mileage-sign-post|speed-limit-sign|route-shield-sign|reflector-post-run|air-water-post|soda-vending-machine|pay-phone-booth|parked-bicycle|barrel|cone|hydrant)(-|$)/;
 const ENTERABLE_RE = /shop|super|market|covered-market|open-machine-shed|petrol-station|pump-island-canopy|tower-skybridge|service-bay-garage|streamline-diner-car|bus-stop-shelter|patio-pergola-pavilion|multi-storey-car-park/;
 const OPEN_WALKTHROUGH_RE = /covered-market|open-machine-shed|petrol-station|pump-island-canopy|tower-skybridge|bus-stop-shelter|patio-pergola-pavilion|service-bay-garage|streamline-diner-car|diner-counter|diner-booth|hydraulic-car-lift/;
 const SKIP_CITY_VEH_RE = /^(small-hatchback-car|saloon-car|delivery-van|box-truck|container-truck|single-deck-city-bus|farm-tractor|parked-bicycle)/;
@@ -33,7 +33,7 @@ function soundForProp(name) {
   if (/hydrant/.test(name)) return 'hit_hydrant';
   if (/cone|reflector/.test(name)) return 'hit_cone';
   if (/bike|bicycle/.test(name)) return 'hit_bike';
-  if (/glass|phone|vending/.test(name)) return 'hit_glass';
+  if (/glass|phone|vending|lamp|lantern/.test(name)) return 'hit_glass';
   return 'hit_metal';
 }
 
@@ -64,7 +64,62 @@ function extractFlatGeo(srcGeo, matrixWorld) {
   return g;
 }
 
-/* Compute low-slice collision OBBs (0.25m..2.15m above object base) so canopies/skybridges allow driving underneath */
+/* Rasterize triangle waist slice (0.35m..1.85m above base) into tight wall/stall OBBs so doorways/arches stay open while walls stay solid */
+function addWaistSliceColliders(obj, baseY, staticColliders, cell = 0.85, sound = 'hit_wall') {
+  obj.updateMatrixWorld(true);
+  const y0 = baseY + 0.35;
+  const y1 = baseY + 1.85;
+  const occ = new Map();
+  const a = new V(), b = new V(), c = new V();
+
+  obj.traverse(o => {
+    if (!o.isMesh || !o.geometry?.attributes?.position) return;
+    const pos = o.geometry.attributes.position;
+    const idx = o.geometry.index;
+    const count = idx ? idx.count : pos.count;
+    const m = o.matrixWorld;
+    for (let k = 0; k < count; k += 3) {
+      a.fromBufferAttribute(pos, idx ? idx.getX(k) : k).applyMatrix4(m);
+      b.fromBufferAttribute(pos, idx ? idx.getX(k + 1) : k + 1).applyMatrix4(m);
+      c.fromBufferAttribute(pos, idx ? idx.getX(k + 2) : k + 2).applyMatrix4(m);
+      const minY = Math.min(a.y, b.y, c.y);
+      const maxY = Math.max(a.y, b.y, c.y);
+      if (maxY < y0 || minY > y1) continue;
+      const len = Math.max(Math.hypot(b.x - a.x, b.z - a.z), Math.hypot(c.x - a.x, c.z - a.z), Math.hypot(c.x - b.x, c.z - b.z));
+      const steps = Math.max(1, Math.min(18, Math.ceil(len / (cell * 0.45))));
+      for (let i = 0; i <= steps; i++) {
+        for (let j = 0; j <= steps - i; j++) {
+          const u = i / steps, v = j / steps, w = 1 - u - v;
+          const py = a.y * w + b.y * u + c.y * v;
+          if (py < y0 || py > y1) continue;
+          const px = a.x * w + b.x * u + c.x * v;
+          const pz = a.z * w + b.z * u + c.z * v;
+          const gx = Math.floor(px / cell), gz = Math.floor(pz / cell);
+          let row = occ.get(gz);
+          if (!row) occ.set(gz, (row = new Set()));
+          row.add(gx);
+        }
+      }
+    }
+  });
+
+  for (const [gz, row] of occ) {
+    const xs = [...row].sort((p, q) => p - q);
+    let start = xs[0], prev = xs[0];
+    for (let i = 1; i <= xs.length; i++) {
+      if (i < xs.length && xs[i] === prev + 1) {
+        prev = xs[i];
+      } else {
+        staticColliders.push(createOBBFromBox(new THREE.Box3(
+          new V(start * cell, baseY, gz * cell),
+          new V((prev + 1) * cell, baseY + 2.4, (gz + 1) * cell)
+        ), sound));
+        if (i < xs.length) start = prev = xs[i];
+      }
+    }
+  }
+}
+
 function computeLowBox(obj, baseY) {
   const out = new THREE.Box3();
   const v = new V();
@@ -211,6 +266,7 @@ export function getZoneName(x, z) {
 export async function buildWorld({ scene, load, prep }) {
   const groundMeshes = [];
   const landMeshes = [];
+  const roofMeshes = [];
   const staticColliders = [];
   const dynProps = [];
   const animatedProps = [];
@@ -229,31 +285,55 @@ export async function buildWorld({ scene, load, prep }) {
   function bridgeHeightAt(x, z) {
     for (const br of bridges) {
       if (x >= br.xMin && x <= br.xMax && Math.abs(z - br.zCenter) <= br.halfW) {
-        return br.baseY + bridgeRoadYAt(x - br.cx, br.span, br.approach, br.approachB, br.clearance);
+        const lx = x - br.cx;
+        let y = br.baseY + bridgeRoadYAt(lx, br.span, br.approach, br.approachB, br.clearance);
+        if (!br.isRail && Math.abs(z - br.zCenter) >= 3.35) {
+          const halfSpan = br.span / 2;
+          const xWestRamp = -(halfSpan + br.approach) + Math.min(1.0, br.approach * 0.16);
+          const xEastRamp = +(halfSpan + br.approachB) - Math.min(1.0, br.approachB * 0.16);
+          let kerb = 0;
+          if (lx >= -halfSpan && lx <= halfSpan) kerb = 0.12;
+          else if (lx < -halfSpan && lx > xWestRamp) kerb = 0.12 * ((lx - xWestRamp) / (-halfSpan - xWestRamp));
+          else if (lx > halfSpan && lx < xEastRamp) kerb = 0.12 * ((xEastRamp - lx) / (xEastRamp - halfSpan));
+          y += kerb;
+        }
+        return y;
       }
     }
     return null;
   }
 
-  function getGroundHeight(x, z) {
+  function getGroundHeight(x, z, refY = null) {
     // Exact smooth analytical deck height on bridges: eliminates 0.25m stair-stepping and overhead arch ray hits!
     const bh = bridgeHeightAt(x, z);
-    if (bh !== null) return bh;
-    const k = Math.round(x * 4) + ',' + Math.round(z * 4);
-    let h = heights.get(k);
-    if (h === undefined) {
-      let y = probeRay(groundMeshes, x, z);
-      // Guard against zero-width tile seams (e.g. z=-4.0 between pavement and road)
-      if (y === null || y < 0.14) {
-        for (const [ox, oz] of [[0.04, 0.04], [-0.04, -0.04], [0.04, -0.04], [-0.04, 0.04]]) {
-          const sy = probeRay(groundMeshes, x + ox, z + oz);
-          if (sy !== null && (y === null || sy > y)) y = sy;
+    let gY;
+    if (bh !== null) {
+      gY = bh;
+    } else {
+      const k = Math.round(x * 4) + ',' + Math.round(z * 4);
+      gY = heights.get(k);
+      if (gY === undefined) {
+        let y = probeRay(groundMeshes, x, z);
+        // Guard against zero-width tile seams (e.g. z=-4.0 between pavement and road)
+        if (y === null || y < 0.14) {
+          for (const [ox, oz] of [[0.04, 0.04], [-0.04, -0.04], [0.04, -0.04], [-0.04, 0.04]]) {
+            const sy = probeRay(groundMeshes, x + ox, z + oz);
+            if (sy !== null && (y === null || sy > y)) y = sy;
+          }
         }
+        gY = y !== null ? y : WATER_Y - 3;
+        heights.set(k, gY);
       }
-      h = y !== null ? y : WATER_Y - 3;
-      heights.set(k, h);
     }
-    return h;
+    // Check building roofs only when player/aircraft is near or above roof elevation (prevents snapping up from street!)
+    if (refY !== null && refY > gY + 0.8 && roofMeshes.length) {
+      down.ray.origin.set(x, refY + 1.8, z);
+      down.far = Math.max(2.5, refY - gY + 2.5);
+      const hit = down.intersectObjects(roofMeshes, false)[0];
+      down.far = Infinity;
+      if (hit && hit.point.y > gY) return hit.point.y;
+    }
+    return gY;
   }
 
   function getLandHeight(x, z) {
@@ -276,15 +356,18 @@ export async function buildWorld({ scene, load, prep }) {
   /* Merge batch accumulator for static extensions */
   const extGroups = new Map();
   const extMats = new Map();
-  function addToMergeBatch(obj, { addGround = false, addLand = false, addCollider = false, colliderSound = 'hit_wall' } = {}) {
+  function addToMergeBatch(obj, { addGround = false, addLand = false, addRoof = false, addCollider = false, sliceCollider = false, colliderSound = 'hit_wall' } = {}) {
     obj.updateMatrixWorld(true);
     const boxObj = new THREE.Box3().setFromObject(obj);
+    const autoRoof = addRoof || ((addCollider || sliceCollider) && boxObj.max.y - obj.position.y > 2.6 && !/sign|lamp|tree|buoy|turbine|ferris/.test(colliderSound));
     if (addCollider) {
       const low = computeLowBox(obj, obj.position.y);
       const useBox = low.isEmpty() ? boxObj : low;
       if (useBox.max.y - useBox.min.y > 0.35) {
         staticColliders.push(createOBBFromBox(useBox, colliderSound));
       }
+    } else if (sliceCollider) {
+      addWaistSliceColliders(obj, obj.position.y, staticColliders, 0.8, colliderSound);
     }
     obj.traverse(o => {
       if (!o.isMesh || o.isSkinnedMesh) return;
@@ -299,6 +382,11 @@ export async function buildWorld({ scene, load, prep }) {
         const g = new THREE.Mesh(o.geometry, src);
         g.matrixWorld.copy(o.matrixWorld);
         landMeshes.push(g);
+      }
+      if (autoRoof) {
+        const g = new THREE.Mesh(o.geometry, src);
+        g.matrixWorld.copy(o.matrixWorld);
+        roofMeshes.push(g);
       }
       const key = makeMaterialKey(src);
       if (!extMats.has(key)) extMats.set(key, src);
@@ -352,13 +440,16 @@ export async function buildWorld({ scene, load, prep }) {
   });
 
   /* 2. Ground Pads for Extended Districts (well below 0.132 roads to eliminate any Z-fighting) */
-  addPad(14, -104, 156, 76, 0.095, 0x7e8e5c);     // North Downtown & Plaza
-  addPad(142, -12, 158, 256, 0.095, 0x7c8a5a);    // East Airport, MCP Expansion & Rail corridor
-  addPad(14, 94, 156, 40, 0.095, 0x849858);       // South Suburbs & Rail corridor (south of farm fields)
-  addPad(-55, 22, 20, 184, 0.095, 0x7e7d78);      // West Harbour Quay Apron extended cleanly to Ferry Pier
+  addPad(14, -104, 168, 84, 0.095, 0x7e8e5c);     // North Downtown & Plaza (wide roadside margin)
+  addPad(156, -12, 196, 268, 0.095, 0x7c8a5a);    // East Airport, East Outer Loop & MCP Expansion (beyond x=240!)
+  addPad(14, 94, 164, 44, 0.095, 0x849858);       // South Suburbs & Rail corridor
+  addPad(92, 118, 256, 76, 0.095, 0x7e8e5c);      // South-East Civic District (Hospital, Police Station, East Loop)
+  addPad(-34, 126, 72, 52, 0.095, 0x7e8e5c);      // South-West roadside apron linking Pier Road to Hospital Ave
+  addPad(-56, 20, 24, 212, 0.095, 0x7e7d78);      // West Harbour Quay Apron extended North & South past Ferry Pier
   addPad(16, 53, 128, 70, 0.095, 0x849858);       // Fill the inland city basin without covering the harbour
+  addPad(14, -22, 134, 92, 0.095, 0x849858);      // Fill ALL Downtown City terrain holes (z=-68..24)
   // One continuous solid Americana Desert pad (eliminates the water trench between North, South, and West desert!)
-  addPad(-199, -4, 122, 232, 0.095, 0xcea070);
+  addPad(-204, -4, 136, 248, 0.095, 0xcea070);
   // Concrete taxiway apron connecting Airport Road (116,48) seamlessly onto the runway
   const taxiPad = new THREE.Mesh(new THREE.BoxGeometry(22, 0.08, 32), new THREE.MeshStandardMaterial({ color: 0x4b5056, roughness: 0.9 }));
   taxiPad.position.set(121, 0.125, 48);
@@ -368,7 +459,7 @@ export async function buildWorld({ scene, load, prep }) {
   groundMeshes.push(taxiPad);
   landMeshes.push(taxiPad);
 
-  /* Airport Runway & Apron markings */
+  /* Airport Runway, Markings & Dedicated Helicopter Pad (128, -24) */
   const apronMat = new THREE.MeshStandardMaterial({ color: 0x4b5056, roughness: 0.9, metalness: 0 });
   const runway = new THREE.Mesh(new THREE.BoxGeometry(34, 0.08, 140), apronMat);
   runway.position.set(132, 0.125, 16);
@@ -383,6 +474,24 @@ export async function buildWorld({ scene, load, prep }) {
     s.position.set(132, 0.176, z);
     scene.add(s);
   }
+  const ahCan = document.createElement('canvas');
+  ahCan.width = 256; ahCan.height = 256;
+  const ahCtx = ahCan.getContext('2d');
+  ahCtx.fillStyle = '#4b5056';
+  ahCtx.fillRect(0, 0, 256, 256);
+  ahCtx.strokeStyle = '#ffd21f';
+  ahCtx.lineWidth = 14;
+  ahCtx.beginPath();
+  ahCtx.arc(128, 128, 96, 0, Math.PI * 2);
+  ahCtx.stroke();
+  ahCtx.fillStyle = '#ffd21f';
+  ahCtx.fillRect(82, 66, 22, 124);
+  ahCtx.fillRect(152, 66, 22, 124);
+  ahCtx.fillRect(82, 117, 92, 22);
+  const airHeliPad = new THREE.Mesh(new THREE.PlaneGeometry(11, 11), new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(ahCan), roughness: 0.9 }));
+  airHeliPad.rotation.x = -Math.PI / 2;
+  airHeliPad.position.set(126, 0.175, -24);
+  scene.add(airHeliPad);
 
   /* 3. Load Map 1: Original City (kit-generic-world-city-and-8242ad/scene.glb) + Map 2: Americana (kit-roadside-americana-50d40c/scene.glb) */
   async function ingestSceneKit(gltf, offset, skipVehRe, isAmer) {
@@ -393,31 +502,39 @@ export async function buildWorld({ scene, load, prep }) {
     while (root.children.length === 1) root = root.children[0];
     const groups = new Map(), mats = new Map();
     for (const obj of root.children) {
-      const name = obj.name.toLowerCase();
+      const name = obj.name.toLowerCase().replace(/_\d+$/, '');
       let skinned = false;
       obj.traverse(o => { if (o.isSkinnedMesh) skinned = true; });
       if (skinned) continue;
       if (skipVehRe.test(name)) {
         if (!(isAmer && name === 'pickup-truck' && obj.position.y > 0.8)) continue;
       }
-      // Clear two gravel shoulders at Americana east exit where connecting highway joins the River Bridge
+      // Clear gravel shoulders, roadside hedges/trees obstructing bridge exits & extended city road sides
       if (isAmer && name === 'gravel-shoulder-tile' && obj.position.x > 34 && Math.abs(obj.position.z - 4) < 5) continue;
+      if (isAmer && name === 'joshua-tree' && obj.position.x > 38 && Math.abs(obj.position.z - 11.5) < 4) continue;
       // Skip Americana box-trailer blocking Highway (x=-168)
       if (isAmer && name === 'box-trailer' && Math.abs(obj.position.x - 14) < 4 && Math.abs(obj.position.z - (-17.8)) < 4) continue;
-      // Skip City objects sitting on extended roads (open-machine-shed on z=40, hay bales on x=-12, street lamps inside x=36 lane)
+      // Skip City objects sitting on extended roads & new residential streets (z=24, x=-36, z=72, z=40)
       if (!isAmer && name === 'open-machine-shed' && Math.abs(obj.position.x - 46.5) < 2 && Math.abs(obj.position.z - 41.5) < 2) continue;
-      if (!isAmer && name === 'round-hay-bale' && Math.abs(obj.position.x - (-12)) < 5 && obj.position.z > 62) continue;
+      if (!isAmer && name === 'round-hay-bale' && (obj.position.z > 67 || (Math.abs(obj.position.x - (-12)) < 9 && obj.position.z > 62))) continue;
+      if (!isAmer && name === 'orchard-fruit-tree' && obj.position.z > 66.5) continue;
+      if (!isAmer && name === 'grazing-cow' && obj.position.z > 66.5) continue;
       if (!isAmer && name === 'contemporary-street-lamp' && Math.abs(obj.position.x - 32.5) < 1 && obj.position.z > 0 && obj.position.z < 30) continue;
-      // Replace the City dead-end / overlapping road tiles where extended roads continue seamlessly
+      if (!isAmer && name === 'hedgerow-run' && obj.position.x > 22 && obj.position.x < 30 && Math.abs(obj.position.z - 41.4) < 1.2) continue;
+      if (!isAmer && name === 'hedgerow-run' && obj.position.x > -46 && obj.position.x < -29 && obj.position.z > 24 && obj.position.z < 40) continue;
+      if (!isAmer && name === 'post-and-rail-fence' && Math.abs(obj.position.x - (-16.3)) < 1 && obj.position.z > 20 && obj.position.z < 28) continue;
+      // Replace the City dead-end / overlapping road tiles where extended roads & residential streets join seamlessly
       if (!isAmer && name === 'two-lane-road-tile') {
         const rx = obj.position.x, rz = obj.position.z;
         if ((Math.abs(rx - (-44)) < 1 && Math.abs(rz - (-8)) < 1) ||
             (Math.abs(rx - (-12)) < 1 && Math.abs(rz - (-64)) < 1) ||
+            (Math.abs(rx - (-12)) < 1 && Math.abs(rz - 24) < 1) ||
+            (Math.abs(rx - (-12)) < 1 && Math.abs(rz - 48) < 1) ||
             (Math.abs(rx - 36) < 1 && Math.abs(rz - 30) < 1) ||
             (Math.abs(rx - 36) < 1 && Math.abs(rz - 36) < 1)) continue;
       }
-      // Clear the two small quay-edge hedges so the Waterfront Quay road connects continuously
-      if (!isAmer && name === 'hedgerow-run' && obj.position.x < -55 && Math.abs(obj.position.z - 4) < 4) continue;
+      // Clear quay-edge hedges along x=-57.4 (z=2, 6, 10) so Waterfront Quay roadside is open after bridge
+      if (!isAmer && name === 'hedgerow-run' && obj.position.x < -55 && obj.position.z > -1 && obj.position.z < 12) continue;
 
       /* Keep dynamic small props separate so cars/bullets knock them flying */
       const isDyn = DYN_RE.test(name);
@@ -447,6 +564,7 @@ export async function buildWorld({ scene, load, prep }) {
           angVel: new V(),
           radius: Math.max(0.28, Math.min(1.4, Math.max(size.x, size.z) * 0.45)),
           halfH: Math.max(0.25, size.y / 2),
+          flatHalfH: Math.max(0.14, Math.min(0.45, Math.min(size.x, size.z) * 0.35)),
           mass: Math.max(6, Math.min(90, size.x * size.y * size.z * 28)),
           sound: soundForProp(name),
           homePos: center.clone(),
@@ -460,19 +578,27 @@ export async function buildWorld({ scene, load, prep }) {
       const isThinTree = /tree|lamp|pole|sign|turbine|pylon|cactus|joshua|post/.test(name);
       const isEnterable = ENTERABLE_RE.test(name);
       const isOpenWalkthrough = OPEN_WALKTHROUGH_RE.test(name);
+      const isRoofable = !isGround && !isThinTree && /building|tower|house|office|block|motel|diner|warehouse|barn|shed|garage|school|supermarket|apartment|covered-market|car-park|port-authority|station|hall|shelter|service|store|shop|hangar|terminal|hotel|museum/.test(name);
 
-      if (!isGround && !isOpenWalkthrough) {
+      if (!isGround) {
         const worldBox = new THREE.Box3().setFromObject(obj);
         const baseY = worldBox.min.y;
-        const low = isEnterable ? computeLowBox(obj, baseY) : worldBox;
-        if (!low.isEmpty() && low.max.y > baseY + 0.35 && low.min.y < baseY + 2.2) {
-          if (isThinTree) {
-            const c = obj.getWorldPosition(new V());
-            staticColliders.push(createOBBFromBox(new THREE.Box3(new V(c.x - 0.32, low.min.y, c.z - 0.32), new V(c.x + 0.32, low.max.y, c.z + 0.32)), /tree|cactus|joshua/.test(name) ? 'hit_tree' : 'hit_metal'));
-          } else if (/building|tower|house|office|block|motel|diner|warehouse|barn|shed|garage|school|supermarket|apartment|mesa|outcrop/.test(name)) {
-            staticColliders.push(createOBBFromBox(low, 'hit_wall'));
-          } else if (!/water|stream|crop|field|flower|bed/.test(name)) {
-            staticColliders.push(createOBBFromBox(low, /fence|wall/.test(name) ? 'hit_wood' : 'hit_wall'));
+        if (isOpenWalkthrough) {
+          addWaistSliceColliders(obj, baseY, staticColliders, 0.8, 'hit_wall');
+        } else {
+          const low = isEnterable ? computeLowBox(obj, baseY) : worldBox;
+          if (!low.isEmpty() && low.max.y > baseY + 0.35 && low.min.y < baseY + 2.2) {
+            if (isThinTree) {
+              const c = obj.getWorldPosition(new V());
+              staticColliders.push(createOBBFromBox(new THREE.Box3(new V(c.x - 0.32, low.min.y, c.z - 0.32), new V(c.x + 0.32, low.max.y, c.z + 0.32)), /tree|cactus|joshua/.test(name) ? 'hit_tree' : 'hit_metal'));
+            } else if (/mesa|outcrop/.test(name)) {
+              // Tapered desert mesas & outcrops: use tight waist-height slices at ground level so rotated AABB corners never overhang roads!
+              addWaistSliceColliders(obj, GROUND_Y, staticColliders, 1.1, 'hit_wall');
+            } else if (/building|tower|house|office|block|motel|diner|warehouse|barn|shed|garage|school|supermarket|apartment/.test(name)) {
+              staticColliders.push(createOBBFromBox(low, 'hit_wall'));
+            } else if (!/water|stream|crop|field|flower|bed/.test(name)) {
+              staticColliders.push(createOBBFromBox(low, /fence|wall/.test(name) ? 'hit_wood' : 'hit_wall'));
+            }
           }
         }
       }
@@ -481,11 +607,15 @@ export async function buildWorld({ scene, load, prep }) {
         if (!o.isMesh || !o.geometry) return;
         const src = Array.isArray(o.material) ? o.material[0] : o.material;
         if (!src || !src.color) return;
-        if (isGround) {
+        if (isGround && name !== 'cattle-grid') {
           const gm = new THREE.Mesh(o.geometry, src);
           gm.matrixWorld.copy(o.matrixWorld);
           groundMeshes.push(gm);
           landMeshes.push(gm);
+        } else if (isRoofable) {
+          const rm = new THREE.Mesh(o.geometry, src);
+          rm.matrixWorld.copy(o.matrixWorld);
+          roofMeshes.push(rm);
         }
         const key = makeMaterialKey(src);
         if (!mats.has(key)) mats.set(key, src);
@@ -527,26 +657,33 @@ export async function buildWorld({ scene, load, prep }) {
     br.updateMatrixWorld(true);
     prep(br);
     scene.add(br);
-    // Register analytical bridge deck profile (no overhead arch meshes in groundMeshes so cars/camera never shake!)
-    const deckHalfW = isRailBridge ? 3.8 : 4.6;
+    // Register analytical bridge deck + sidewalk profile across full deck width
+    const deckHalfW = isRailBridge ? 3.85 : 4.85;
     bridges.push({
       cx: -100,
       xMin: -138,
       xMax: -62,
       zCenter,
       halfW: deckHalfW,
+      isRail: isRailBridge,
       span: 28,
       approach: 24,
       approachB: 24,
       clearance: 3.8,
       baseY: 0.08,
     });
-    // Side parapet railings along the 76m bridge (isRailing=true so camera raycast never snaps on bridge!)
-    const railOffsetZ = isRailBridge ? 3.55 : 3.65;
+    // Outer iron parapet railings at the true bridge edge (leaves BOTH 1.4m sidewalks 100% open to walk!)
+    const railOffsetZ = isRailBridge ? 3.92 : 4.92;
     for (const s of [-1, 1]) {
       staticColliders.push(createOBBFromBox(new THREE.Box3(
-        new V(-138, 0, zCenter + s * railOffsetZ - 0.35),
-        new V(-62, 6, zCenter + s * railOffsetZ + 0.35)
+        new V(-138, 0, zCenter + s * railOffsetZ - 0.16),
+        new V(-62, 5.5, zCenter + s * railOffsetZ + 0.16)
+      ), 'hit_metal', false, true));
+      // Twin parabolic arch girders sit only over the central river span ([-114..-86]) between road and sidewalk
+      const ribZ = isRailBridge ? 2.36 : 3.18;
+      staticColliders.push(createOBBFromBox(new THREE.Box3(
+        new V(-114.2, 0, zCenter + s * ribZ - 0.22),
+        new V(-85.8, 5.5, zCenter + s * ribZ + 0.22)
       ), 'hit_metal', false, true));
     }
     // Bridge water piers (x = -114 and x = -86) so boats collide with piers, leaving x = -112..-88 channel clear
@@ -575,30 +712,31 @@ export async function buildWorld({ scene, load, prep }) {
   }
   function addCurveSegment(x, y, z, ry) {
     const c = createCurvedTrack({ radius: 16, angle: 45, colorway: 'grey-ballast', wear: 0.25 });
-    c.position.set(x, y + 0.05, z);
+    // curved-track rail top is 0.30m vs paris-m-tro-track 0.48m -> +0.18m makes rails sit flush!
+    c.position.set(x, y + 0.18, z);
     c.rotation.y = ry;
     addToMergeBatch(c, { addGround: true, addCollider: false });
   }
-  // North Straight (z = -104, x: -232 .. +64)
-  addTrackSegment(48, -208, TRACK_Y, -104, Math.PI / 2);
-  addTrackSegment(48, -160, TRACK_Y, -104, Math.PI / 2);
+  // North Straight (z = -104, x: -232 .. +64) — exact zero-gap alignment!
+  addTrackSegment(48, -208, TRACK_Y, -104, Math.PI / 2);          // [-232, -184]
+  addTrackSegment(48, -160, TRACK_Y, -104, Math.PI / 2);          // [-184, -136] (flush under west bridge apron)
   const rampSlope = Math.atan2(3.75, 23);
   addTrackSegment(24, -126, TRACK_Y + 3.75 / 2, -104, Math.PI / 2, -rampSlope);
   addTrackSegment(28, -100, 3.88, -104, Math.PI / 2, 0);
   addTrackSegment(24, -74, TRACK_Y + 3.75 / 2, -104, Math.PI / 2, rampSlope);
-  addTrackSegment(48, -38, TRACK_Y, -104, Math.PI / 2);
-  addTrackSegment(48, 10, TRACK_Y, -104, Math.PI / 2);
-  addTrackSegment(28, 50, TRACK_Y, -104, Math.PI / 2);
+  addTrackSegment(48, -38, TRACK_Y, -104, Math.PI / 2);           // [-62, -14]
+  addTrackSegment(48, 10, TRACK_Y, -104, Math.PI / 2);            // [-14, 34]
+  addTrackSegment(32, 48, TRACK_Y, -104, Math.PI / 2);            // [32, 64] (zero gap!)
 
-  // South Straight (z = +96, x: +64 .. -232)
-  addTrackSegment(28, 50, TRACK_Y, 96, -Math.PI / 2);
-  addTrackSegment(48, 10, TRACK_Y, 96, -Math.PI / 2);
-  addTrackSegment(48, -38, TRACK_Y, 96, -Math.PI / 2);
+  // South Straight (z = +96, x: +64 .. -232) — exact zero-gap alignment!
+  addTrackSegment(32, 48, TRACK_Y, 96, -Math.PI / 2);             // [32, 64] (zero gap!)
+  addTrackSegment(48, 10, TRACK_Y, 96, -Math.PI / 2);             // [-14, 34]
+  addTrackSegment(48, -38, TRACK_Y, 96, -Math.PI / 2);            // [-62, -14]
   addTrackSegment(24, -74, TRACK_Y + 3.75 / 2, 96, -Math.PI / 2, -rampSlope);
   addTrackSegment(28, -100, 3.88, 96, -Math.PI / 2, 0);
   addTrackSegment(24, -126, TRACK_Y + 3.75 / 2, 96, -Math.PI / 2, rampSlope);
-  addTrackSegment(48, -160, TRACK_Y, 96, -Math.PI / 2);
-  addTrackSegment(48, -208, TRACK_Y, 96, -Math.PI / 2);
+  addTrackSegment(48, -160, TRACK_Y, 96, -Math.PI / 2);           // [-184, -136]
+  addTrackSegment(48, -208, TRACK_Y, 96, -Math.PI / 2);           // [-232, -184]
 
   // East Straight (x = +80, z: -88 .. +80)
   addTrackSegment(48, 80, TRACK_Y, -64, 0);
@@ -663,6 +801,9 @@ export async function buildWorld({ scene, load, prep }) {
     ['mcpAirFire', M + 'mcp/airport-fire-station-92c6b7.glb'],
     ['mcpCargo', M + 'mcp/cargo-shed-bcb2a8.glb'],
     ['mcpCityFire', M + 'mcp/fire-station-e2b756.glb'],
+    ['mcpGoogie', M + 'mcp/los-angeles-googie-coffee-4f2a6e.glb'],
+    ['mcpOsaka', M + 'mcp/osaka-corner-cafe-building-405208.glb'],
+    ['school', CITY_KIT + 'school-teaching-block.glb'],
   ];
   const extModels = {};
   await Promise.all(extAssetPaths.map(async ([k, p]) => { extModels[k] = await load(p); }));
@@ -675,6 +816,36 @@ export async function buildWorld({ scene, load, prep }) {
     o.position.set(x, y, z);
     o.rotation.y = ryDeg * DEG;
     if (opts.scale) o.scale.setScalar(opts.scale);
+    if (opts.isDyn) {
+      o.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(o);
+      const size = box.getSize(new V());
+      const center = box.getCenter(new V());
+      const pivot = new THREE.Group();
+      pivot.position.copy(center);
+      pivot.quaternion.copy(o.quaternion);
+      o.position.sub(center);
+      o.position.applyQuaternion(pivot.quaternion.clone().invert());
+      o.quaternion.identity();
+      pivot.add(o);
+      scene.add(pivot);
+      dynProps.push({
+        name: key,
+        mesh: pivot,
+        pos: pivot.position,
+        vel: new V(),
+        angVel: new V(),
+        radius: Math.max(0.28, Math.min(1.4, Math.max(size.x, size.z) * 0.45)),
+        halfH: Math.max(0.25, size.y / 2),
+        flatHalfH: Math.max(0.14, Math.min(0.45, Math.min(size.x, size.z) * 0.35)),
+        mass: Math.max(6, Math.min(90, size.x * size.y * size.z * 28)),
+        sound: soundForProp(key),
+        homePos: center.clone(),
+        homeQuat: pivot.quaternion.clone(),
+        hitCool: 0,
+      });
+      return pivot;
+    }
     if (opts.animateRotor) {
       scene.add(o);
       const box = new THREE.Box3().setFromObject(o);
@@ -696,8 +867,18 @@ export async function buildWorld({ scene, load, prep }) {
   placeRoad('straight', -44, -8, 90);
   placeRoad('straight', -52, -8, 90);
   placeRoad('crossroads', -60, -8, 0);
-  // Connect Americana highway from cattle-grid (-152) cleanly to River Road Bridge (-138)
+  // Connect bridge sidewalks seamlessly to Waterfront Quay pavements on both North & South sides
+  for (const px of [-62, -58, -54]) {
+    placeExt('pave', px, GROUND_Y, -14, 0, { addGround: true, addLand: true });
+    placeExt('pave', px, GROUND_Y, -2, 0, { addGround: true, addLand: true });
+  }
+  // Connect Americana highway seamlessly from cattle-grid (-152) right into West Bridge approach (-138)
   placeExt('highway', -144, GROUND_Y, -8, 90, { addGround: true, addLand: true });
+  placeExt('highway', -139, GROUND_Y, -8, 90, { addGround: true, addLand: true });
+  for (const px of [-146, -142, -138]) {
+    placeExt('pave', px, GROUND_Y, -14, 0, { addGround: true, addLand: true });
+    placeExt('pave', px, GROUND_Y, -2, 0, { addGround: true, addLand: true });
+  }
   // North Avenue (x = -12, z = -64..-112) + East-West North Boulevard (z = -88)
   for (const z of [-64, -72, -80, -96, -104, -112]) placeRoad('straight', -12, z, 0);
   // Paved Station Forecourt Turnaround at (-12, -120) so North Avenue ends in a proper plaza loop, not a bare dead end
@@ -709,12 +890,36 @@ export async function buildWorld({ scene, load, prep }) {
   placeRoad('crossroads', -12, -88, 0);
   placeRoad('bend', -60, -88, 0);
   for (const x of [-52, -44, -36, -28, -20, -4, 4, 12, 20, 28, 36, 44, 52, 60, 68, 76, 84]) placeRoad('straight', x, -88, 90);
-  placeRoad('bend', 92, -88, -90);
-  // South Avenue extension (x = -12, z = 48..104) + West turn to Outer Ocean Ferry Pier (-60, 112)
-  for (const z of [56, 64, 72, 80, 88, 96, 104]) placeRoad('straight', -12, z, 0);
-  placeRoad('bend', -12, 112, 180);
+  placeRoad('t-junction', 92, -88, 180);
+  // New East Outer Boulevard Loop extending the city east around the Airport (x = 92 -> 196 -> 92)
+  for (let x = 100; x <= 188; x += 8) placeRoad('straight', x, -88, 90);
+  placeRoad('bend', 196, -88, -90);
+  for (let z = -80; z <= 32; z += 8) placeRoad('straight', 196, z, 0);
+  placeRoad('bend', 196, 40, 180);
+  for (let x = 100; x <= 188; x += 8) placeRoad('straight', x, 40, 90);
+  // South Avenue extension (x = -12, z = 48..104, crossroads at z = 72) + West turn to Outer Ocean Ferry Pier (-60, 112)
+  for (const z of [48, 56, 64, 80, 88, 96, 104]) placeRoad('straight', -12, z, 0);
+  placeRoad('t-junction', -12, 24, 180);
+  placeRoad('crossroads', -12, 72, 0);
+  placeRoad('t-junction', -12, 112, 180);
   for (const x of [-20, -28, -36, -44, -52]) placeRoad('straight', x, 112, 90);
   placeRoad('bend', -60, 112, -180);
+  // New South Boulevard Loop connecting Central Ave (-12,112) -> Hospital & Police Station -> East Outer Blvd (196,40)
+  for (let x = -4; x <= 188; x += 8) placeRoad('straight', x, 112, 90);
+  placeRoad('bend', 196, 112, 180);
+  for (let z = 48; z <= 104; z += 8) placeRoad('straight', 196, z, 0);
+
+  // Neighborhood Streets directly serving residential houses & inner blocks:
+  // 1. West Residential Ave (z = 24, x = -60..-12) & Residential Lane (x = -36, z = 24..72)
+  placeRoad('t-junction', -60, 24, 0);
+  for (const x of [-52, -44, -28, -20]) placeRoad('straight', x, 24, 90);
+  placeRoad('t-junction', -36, 24, -90);
+  for (const z of [32, 40, 48, 56, 64]) placeRoad('straight', -36, z, 0);
+  // 2. South Suburbs Street (z = 72, x = -60..92) passing in front of the 3 South Suburbs houses
+  placeRoad('t-junction', -60, 72, 0);
+  for (const x of [-52, -44, -28, -20, -4, 4, 12, 20, 28, 36, 44, 52, 60, 68, 76, 84]) placeRoad('straight', x, 72, 90);
+  placeRoad('t-junction', -36, 72, 90);
+  placeRoad('t-junction', 92, 72, 180);
   // Outer Ocean Ferry Terminal Quay & Pontoons (south of South Rail Bridge z=96, open sea!)
   for (let z = 110; z <= 130; z += 4) placeExt('quay', -63, 0.1, z, -90, { addGround: true, addLand: true, addCollider: false });
   addPad(-60, 120, 10, 22, 0.095, 0x7e7d78);
@@ -743,11 +948,18 @@ export async function buildWorld({ scene, load, prep }) {
   placeRoad('bend', 92, 48, 90);
   for (const x of [100, 108, 116]) placeRoad('straight', x, 48, 90);
   // Waterfront Quay Road along x = -60 (continuous CLOSED loop from z = -80 all the way to z = 104!)
-  for (let z = -80; z <= 104; z += 8) if (z !== -8) placeRoad('straight', -60, z, 0);
+  for (let z = -80; z <= 104; z += 8) if (z !== -8 && z !== 24 && z !== 72) placeRoad('straight', -60, z, 0);
 
-  // Americana Desert Perimeter Road Loop (eliminates highway dead ends at z=24 and z=-48!)
-  for (const z of [32, 40, 48, 56, 64, 72]) placeRoad('straight', -168, z, 0);
+  // Americana Desert Perimeter Road Loop + Desert Homes Cross-Street (z = 48)
+  for (const z of [32, 40, 56, 64, 72]) placeRoad('straight', -168, z, 0);
   for (const z of [-56, -64, -72, -80]) placeRoad('straight', -168, z, 0);
+  placeRoad('t-junction', -232, 48, 0);
+  for (const x of [-224, -216, -208, -200, -192, -184, -176]) placeRoad('straight', x, 48, 90);
+  placeRoad('crossroads', -168, 48, 0);
+  placeRoad('straight', -160, 48, 90);
+  for (const px of [-154, -150]) {
+    for (const pz of [46, 50]) placeExt('plaza', px, GROUND_Y, pz, 0, { addGround: true, addLand: true });
+  }
   placeRoad('bend', -168, 80, 180);
   placeRoad('bend', -168, -88, -90);
   for (const x of [-176, -184, -192, -200, -208, -216, -224]) {
@@ -756,20 +968,21 @@ export async function buildWorld({ scene, load, prep }) {
   }
   placeRoad('bend', -232, 80, 90);
   placeRoad('bend', -232, -88, 0);
-  for (let z = -80; z <= 72; z += 8) placeRoad('straight', -232, z, 0);
+  for (let z = -80; z <= 72; z += 8) if (z !== 48) placeRoad('straight', -232, z, 0);
 
   /* West Harbour Quay Walls, Floating Pontoons, Lighthouse, Warehouses, Cranes, Buoys */
   for (let z = 6; z <= 64; z += 4) placeExt('quay', -63, 0.1, z, -90, { addGround: true, addLand: true, addCollider: false });
   for (let z = -56; z <= -20; z += 4) placeExt('quay', -63, 0.1, z, -90, { addGround: true, addLand: true, addCollider: false });
-  // Invisible curb guard along quay edge (leaving gap at pontoons z=18 and z=36 so player can walk onto pontoons!)
-  staticColliders.push(createOBBFromBox(new THREE.Box3(new V(-64, 0, -56), new V(-62.2, 2.5, -18)), 'hit_wall', true));
-  staticColliders.push(createOBBFromBox(new THREE.Box3(new V(-64, 0, 6), new V(-62.2, 2.5, 14)), 'hit_wall', true));
-  staticColliders.push(createOBBFromBox(new THREE.Box3(new V(-64, 0, 22), new V(-62.2, 2.5, 32)), 'hit_wall', true));
-  staticColliders.push(createOBBFromBox(new THREE.Box3(new V(-64, 0, 40), new V(-62.2, 2.5, 64)), 'hit_wall', true));
+  // Invisible curb guard along quay edge (placed cleanly at x=-64.8..-63.4 clear of x=-60 asphalt road, leaving gaps at pontoons z=18 and z=36!)
+  staticColliders.push(createOBBFromBox(new THREE.Box3(new V(-64.8, 0, -56), new V(-63.4, 2.5, -18)), 'hit_wall', true));
+  staticColliders.push(createOBBFromBox(new THREE.Box3(new V(-64.8, 0, 6), new V(-63.4, 2.5, 14)), 'hit_wall', true));
+  staticColliders.push(createOBBFromBox(new THREE.Box3(new V(-64.8, 0, 22), new V(-63.4, 2.5, 32)), 'hit_wall', true));
+  staticColliders.push(createOBBFromBox(new THREE.Box3(new V(-64.8, 0, 40), new V(-63.4, 2.5, 64)), 'hit_wall', true));
 
   // Floating Wooden Pontoons extending into water so player can walk to boats
   for (const pz of [18, 36]) {
     placeExt('pontoon', -70, WATER_Y + 0.1, pz, 90, { addGround: true, addLand: true, addCollider: false });
+    staticColliders.push(createOBBFromBox(new THREE.Box3(new V(-76, WATER_Y - 1, pz - 1.7), new V(-64, WATER_Y + 2.5, pz + 1.7)), 'hit_wood', true));
     // Connect quay to pontoon with flat timber ramp
     const ramp = new THREE.Mesh(new THREE.BoxGeometry(8, 0.35, 3.2), new THREE.MeshStandardMaterial({ color: 0xb59f6f, roughness: 0.9 }));
     ramp.position.set(-64.5, -0.35, pz);
@@ -782,11 +995,13 @@ export async function buildWorld({ scene, load, prep }) {
     landMeshes.push(ramp);
   }
 
-  placeExt('breakwater', -68, WATER_Y - 0.1, 70, 0, { addGround: true, addLand: true, addCollider: true });
-  placeExt('lighthouse', -68, 0.13, 66, 0, { addCollider: true });
-  placeExt('warehouse', 180, 0.13, -92, 0, { addCollider: true });
+  // Offshore Breakwater Rock Island & Harbour Lighthouse out in open ocean water (south-west of South Rail Bridge)
+  placeExt('breakwater', -124, WATER_Y - 0.25, 148, 0, { addGround: true, addLand: true, addCollider: true });
+  placeExt('lighthouse', -124, WATER_Y + 1.55, 148, 0, { addCollider: true });
+  staticColliders.push(createOBBFromBox(new THREE.Box3(new V(-128.5, WATER_Y - 1, 142), new V(-119.5, WATER_Y + 14, 154)), 'hit_wall', true));
+  placeExt('warehouse', 168, 0.13, -108, 0, { addCollider: true });
   placeExt('portOffice', -45, 0.13, -34, 90, { addCollider: true });
-  placeExt('crane', -49, 0.13, 36, 90, { addCollider: true });
+  placeExt('crane', -46, 0.13, 56, 90, { addCollider: true });
   placeExt('container', -47, 0.13, -50, 0, { addCollider: true, sound: 'hit_metal' });
   placeExt('container', -47, 2.72, -50, 0, { addCollider: false });
   placeExt('container', -44, 0.13, -50, 0, { addCollider: true, sound: 'hit_metal' });
@@ -804,12 +1019,12 @@ export async function buildWorld({ scene, load, prep }) {
   placeExt('glassTower', 52, 0.13, -124, 0, { addCollider: true });
   placeExt('aptTower', 56, 0.13, -72, 0, { addCollider: true });
   placeExt('officeBlock', -36, 0.13, -72, 0, { addCollider: true });
-  placeExt('carPark', 14, 0.13, -74, 0, { addCollider: true });
+  placeExt('carPark', 142, 0.13, -74, 0, { addCollider: true });
   // Central Metro Station beside North track (z = -104 -> station building at z = -120)
-  // Keep open-walkthrough so players can walk right inside the Covered Market Hall / Station!
-  placeExt('marketHall', 6, 0.13, -120, 90, { addCollider: false });
+  // Slice-collided walls so players enter strictly through real doorways/arches, never through brick walls!
+  placeExt('marketHall', 6, 0.13, -120, 90, { sliceCollider: true });
   for (let px = -4; px <= 16; px += 4) placeExt('pave', px, GROUND_Y, -109, 0, { addGround: true, addLand: true });
-  placeExt('shelter', 6, 0.18, -110, 0, { addCollider: false, sound: 'hit_metal' });
+  placeExt('shelter', 6, 0.18, -110, 0, { sliceCollider: true, colliderSound: 'hit_metal' });
   // Polyfork MCP City Fire Station beside North Downtown Car Park
   placeExt('mcpCityFire', 34, 0.13, -74, 0, { addCollider: true });
   // Desert Rail Halt beside West track (x = -248 -> station shelter at x = -241, z = -8)
@@ -835,22 +1050,29 @@ export async function buildWorld({ scene, load, prep }) {
 
   // Street lamps & trees along extended avenues
   for (const z of [-74, -98, -116]) {
-    placeExt('lamp', -18, 0.13, z, 90, { addCollider: true, sound: 'hit_metal' });
+    placeExt('lamp', -18, 0.13, z, 90, { isDyn: true });
     placeExt('tree', -6, 0.13, z, 0, { addCollider: true, sound: 'hit_tree' });
   }
   for (const x of [-40, -24, 4, 24, 48]) {
-    placeExt('lamp', x, 0.13, -82, 0, { addCollider: true, sound: 'hit_metal' });
+    placeExt('lamp', x, 0.13, -82, 0, { isDyn: true });
     placeExt('tree', x + 4, 0.13, -94, 0, { addCollider: true, sound: 'hit_tree' });
   }
 
   /* East Airport Buildings, Polyfork MCP Expansion & Wind Turbines */
   placeExt('shed', 110, 0.13, -24, 90, { addCollider: true });
   placeExt('portOffice', 110, 0.13, -48, 90, { addCollider: true });
-  placeExt('petrol', 110, 0.13, -72, 90, { addCollider: false }); // Open pump canopy!
+  placeExt('petrol', 110, 0.13, -72, 90, { sliceCollider: true }); // Walkable canopy, solid building & pumps!
   // Polyfork MCP Airport Expansion (Control Tower, Cargo Shed, Airport Fire Station)
   placeExt('mcpTower', 176, 0.13, -10, -90, { addCollider: true });
-  placeExt('mcpAirFire', 178, 0.13, 36, -90, { addCollider: true });
+  placeExt('mcpAirFire', 178, 0.13, 18, -90, { addCollider: true });
   placeExt('mcpCargo', 178, 0.13, -52, -90, { addCollider: true });
+  // Additional Polyfork MCP street expansion buildings along new East Loop & Desert Loop
+  placeExt('mcpOsaka', 164, 0.13, -74, 0, { addCollider: true });
+  placeExt('school', 216, 0.13, -12, -90, { addCollider: true });
+  for (const px of [200, 204, 208]) {
+    for (const pz of [-14, -10]) placeExt('pave', px, GROUND_Y, pz, 0, { addGround: true, addLand: true });
+  }
+  placeExt('mcpGoogie', -192, 0.13, 36, 0, { addCollider: true });
   for (const tz of [-72, 72]) {
     const wt = placeExt('turbine', 158, 0.13, tz, -90, { animateRotor: true, addCollider: true, sound: 'hit_metal' });
     if (wt) {
@@ -885,11 +1107,13 @@ export async function buildWorld({ scene, load, prep }) {
       return m;
     };
 
-    // Floor & roof
+    // Floor & roof (roof registered for helicopter landing & rooftop viewing)
     const floor = box(cx, y0 + 0.04, cz, w, 0.08, d, floorMat, false);
     groundMeshes.push(floor);
     landMeshes.push(floor);
-    box(cx, y0 + h + 0.14, cz, w + 0.6, 0.28, d + 0.6, roofMat, false);
+    const roof = box(cx, y0 + h + 0.14, cz, w + 0.6, 0.28, d + 0.6, roofMat, false);
+    g.updateMatrixWorld(true);
+    roofMeshes.push(roof);
 
     // Build 4 walls, leaving a wide walkable doorway on `doorSide`
     const hw = w / 2, hd = d / 2, midY = y0 + h / 2;
@@ -932,8 +1156,8 @@ export async function buildWorld({ scene, load, prep }) {
     interiors.push({ name, minX: cx - hw, maxX: cx + hw, minZ: cz - hd, maxZ: cz + hd });
   }
 
-  // 1. Downtown Corner Café (walk in from the road near spawn!)
-  addEnterableInterior({ name: 'Downtown Café (Inside)', cx: -28, cz: -24, w: 9, d: 8, h: 4.0, doorSide: 'south', doorW: 3.0, wallColor: 0xf1e6d2, floorColor: 0x7b634b, accentColor: 0xb85a3a });
+  // 1. Downtown Corner Café (open lot on North Blvd, clear of all buildings!)
+  addEnterableInterior({ name: 'Downtown Café (Inside)', cx: 14, cz: -74, w: 10, d: 8, h: 4.0, doorSide: 'north', doorW: 3.0, wallColor: 0xf1e6d2, floorColor: 0x7b634b, accentColor: 0xb85a3a });
   // 2. Harbour Boathouse Office (walk in from West Quay!)
   addEnterableInterior({ name: 'Harbour Boathouse (Inside)', cx: -48, cz: 22, w: 8, d: 9, h: 4.2, doorSide: 'west', doorW: 3.2, wallColor: 0xdce4ea, floorColor: 0x625a4f, accentColor: 0x2c6d92 });
   // 3. Airport Terminal Lounge (walk in from Airport Apron!)
@@ -944,19 +1168,571 @@ export async function buildWorld({ scene, load, prep }) {
   interiors.push({ name: 'Covered Market Hall (Inside)', minX: -12, maxX: 12, minZ: 4, maxZ: 20 });
   interiors.push({ name: 'Central Train Station (Inside)', minX: -6, maxX: 18, minZ: -128, maxZ: -112 });
 
-  /* South Suburbs */
+  // 5. Custom Low-Poly City Hospital (South Blvd, x=30, z=130, facing North toward road z=112)
+  // Solid exterior hospital matching the reference: mint-teal walls, cobalt blue trim, white quoin corners,
+  // projecting HOSPITAL canopy porch with steps + side ramps, Red Cross medallion, red H helipad,
+  // 4 rooftop AC/HVAC units on left wing, and striped antenna mast on right wing.
+  function buildHospital(cx, cz) {
+    const hs = new THREE.Group();
+    hs.position.set(cx, GROUND_Y, cz);
+    hs.rotation.y = Math.PI;
+    hs.updateMatrixWorld(true);
+    scene.add(hs);
+
+    const wallM = new THREE.MeshStandardMaterial({ color: 0xa6c2c5, roughness: 0.88 });
+    const blueM = new THREE.MeshStandardMaterial({ color: 0x1e56a6, roughness: 0.65 });
+    const whiteM = new THREE.MeshStandardMaterial({ color: 0xf1f3f6, roughness: 0.72 });
+    const roofM = new THREE.MeshStandardMaterial({ color: 0xc2c8d2, roughness: 0.9 });
+    const glassM = new THREE.MeshStandardMaterial({ color: 0x3b4958, roughness: 0.25, metalness: 0.25 });
+    const stepM = new THREE.MeshStandardMaterial({ color: 0x9aa2ad, roughness: 0.9 });
+    const grassM = new THREE.MeshStandardMaterial({ color: 0x459a38, roughness: 0.9 });
+    const curbM = new THREE.MeshStandardMaterial({ color: 0x9c3d35, roughness: 0.85 });
+    const leafM = new THREE.MeshStandardMaterial({ color: 0x52ab44, roughness: 0.85, flatShading: true });
+    const trunkM = new THREE.MeshStandardMaterial({ color: 0x6f4f37, roughness: 0.9 });
+    const redM = new THREE.MeshStandardMaterial({ color: 0xc83228, roughness: 0.68 });
+    const darkM = new THREE.MeshStandardMaterial({ color: 0x2e343c, roughness: 0.8 });
+
+    const part = (lx, ly, lz, sx, sy, sz, mat, coll = false, snd = 'hit_wall') => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
+      m.position.set(lx, ly, lz);
+      m.castShadow = m.receiveShadow = true;
+      hs.add(m);
+      if (coll) {
+        const wx = cx - lx, wz = cz - lz, wy = GROUND_Y + ly;
+        staticColliders.push(createOBBFromBox(new THREE.Box3(
+          new V(wx - sx / 2, wy - sy / 2, wz - sz / 2),
+          new V(wx + sx / 2, wy + sy / 2, wz + sz / 2)
+        ), snd));
+      }
+      return m;
+    };
+
+    // Solid building volumes (no interior)
+    part(0, 4.4, 0.2, 10.4, 8.8, 10.0, wallM, true);       // Center block
+    part(-8.8, 3.6, -0.5, 7.2, 7.2, 9.6, wallM, true);    // Left wing
+    part(8.8, 3.6, -0.5, 7.2, 7.2, 9.6, wallM, true);     // Right wing
+    // Blue base plinths
+    part(0, 0.45, 0.2, 10.5, 0.9, 10.1, blueM, false);
+    part(-8.8, 0.45, -0.5, 7.3, 0.9, 9.7, blueM, false);
+    part(8.8, 0.45, -0.5, 7.3, 0.9, 9.7, blueM, false);
+
+    // Roofs & blue/white striped parapet cornices (register top deck slabs + helipad in roofMeshes for flush landing & walking!)
+    const centerRoof = part(0, 8.85, 0.6, 10.4, 0.32, 11.2, roofM, false);
+    const leftRoof = part(-8.8, 7.22, -0.5, 7.2, 0.28, 9.6, roofM, false);
+    const rightRoof = part(8.8, 7.22, -0.5, 7.2, 0.28, 9.6, roofM, false);
+    hs.updateMatrixWorld(true);
+    roofMeshes.push(centerRoof, leftRoof, rightRoof);
+    for (const [bx, by, bz, bw, bd] of [
+      [0, 9.08, 0.6, 10.6, 11.4],
+      [-8.8, 7.42, -0.5, 7.4, 9.8],
+      [8.8, 7.42, -0.5, 7.4, 9.8],
+    ]) {
+      const topSlab = part(bx, by, bz, bw, 0.18, bd, blueM, false);
+      hs.updateMatrixWorld(true);
+      roofMeshes.push(topSlab);
+      part(bx, by - 0.24, bz, bw + 0.05, 0.10, bd + 0.05, whiteM, false);
+      part(bx, by - 0.40, bz, bw + 0.05, 0.12, bd + 0.05, blueM, false);
+    }
+
+    // Front Porch Base, Steps & Sloped Side Ramps + Projecting HOSPITAL Canopy
+    for (let s = 0; s < 4; s++) {
+      const step = part(0, 0.06 + s * 0.11, 8.15 - s * 0.30, 7.2, 0.11, 0.36, stepM, false);
+      hs.updateMatrixWorld(true);
+      groundMeshes.push(step);
+      landMeshes.push(step);
+    }
+    const porchDeck = part(0, 0.22, 6.25, 9.2, 0.44, 2.2, stepM, false);
+    hs.updateMatrixWorld(true);
+    groundMeshes.push(porchDeck);
+    landMeshes.push(porchDeck);
+    // Side wheelchair/ambulance ramps flanking the front steps
+    for (const sx of [-4.4, 4.4]) {
+      const ramp = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.44, 2.4), stepM);
+      ramp.position.set(sx, 0.18, 7.15);
+      ramp.rotation.x = 0.18;
+      ramp.castShadow = ramp.receiveShadow = true;
+      hs.add(ramp);
+    }
+    // Two front canopy pillars
+    for (const px of [-4.25, 4.25]) {
+      part(px, 0.45, 7.85, 0.56, 0.9, 0.56, blueM, true);
+      part(px, 1.85, 7.85, 0.44, 2.1, 0.44, whiteM, true);
+      part(px, 2.95, 7.85, 0.54, 0.28, 0.54, blueM, false);
+    }
+    // Overhanging Canopy Roof + Striped Blue/White Fascia
+    part(0, 3.22, 6.70, 9.6, 0.22, 3.2, roofM, false);
+    part(0, 3.45, 6.70, 9.7, 0.16, 3.3, blueM, false);
+    part(0, 3.26, 6.70, 9.74, 0.10, 3.34, whiteM, false);
+    part(0, 3.12, 6.70, 9.74, 0.12, 3.34, blueM, false);
+
+    // Crisp "HOSPITAL" Red-on-White Sign Plaque on Canopy Front
+    const hSignCan = document.createElement('canvas');
+    hSignCan.width = 512; hSignCan.height = 128;
+    const hsCtx = hSignCan.getContext('2d');
+    hsCtx.fillStyle = '#eff2f6';
+    hsCtx.fillRect(0, 0, 512, 128);
+    hsCtx.fillStyle = '#c82d25';
+    hsCtx.font = 'bold 80px system-ui, sans-serif';
+    hsCtx.textAlign = 'center';
+    hsCtx.textBaseline = 'middle';
+    hsCtx.fillText('HOSPITAL', 256, 66);
+    const hSignBoard = new THREE.Mesh(
+      new THREE.BoxGeometry(4.6, 0.86, 0.16),
+      [whiteM, whiteM, whiteM, whiteM, new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(hSignCan), roughness: 0.7 }), whiteM]
+    );
+    hSignBoard.position.set(0, 3.28, 8.38);
+    hs.add(hSignBoard);
+
+    // White Quoin Corner Stones along vertical edges
+    for (let y = 1.05; y < 7.0; y += 0.52) {
+      for (const [qx, qz] of [[-12.35, 4.3], [-12.35, -5.2], [12.35, 4.3], [12.35, -5.2]]) {
+        part(qx, y, qz, 0.28, 0.24, 0.28, whiteM, false);
+      }
+    }
+    for (let y = 1.05; y < 8.4; y += 0.52) {
+      part(-5.15, y, 5.15, 0.28, 0.24, 0.28, whiteM, false);
+      part(5.15, y, 5.15, 0.28, 0.24, 0.28, whiteM, false);
+    }
+
+    // Framed Glass Windows helper
+    const addWin = (wx, wy, wz, w = 1.35, h = 1.75, side = false) => {
+      if (!side) {
+        part(wx, wy, wz, w, h, 0.12, blueM, false);
+        part(wx, wy, wz + 0.03, w - 0.16, h - 0.16, 0.10, glassM, false);
+        part(wx, wy, wz + 0.06, 0.06, h - 0.16, 0.06, whiteM, false);
+        part(wx, wy + 0.25, wz + 0.06, w - 0.16, 0.06, 0.06, whiteM, false);
+        part(wx, wy - 0.25, wz + 0.06, w - 0.16, 0.06, 0.06, whiteM, false);
+      } else {
+        part(wx, wy, wz, 0.12, h, w, blueM, false);
+        part(wx + Math.sign(wx) * 0.03, wy, wz, 0.10, h - 0.16, w - 0.16, glassM, false);
+        part(wx + Math.sign(wx) * 0.06, wy, wz, 0.06, h - 0.16, 0.06, whiteM, false);
+        part(wx + Math.sign(wx) * 0.06, wy, wz, 0.06, 0.06, w - 0.16, whiteM, false);
+      }
+    };
+    for (const wx of [-2.75, 2.75]) {
+      addWin(wx, 4.75, 5.22, 1.35, 1.7);
+      addWin(wx, 6.85, 5.22, 1.35, 1.7);
+    }
+    for (const wx of [-10.2, -7.2]) {
+      addWin(wx, 2.35, 4.32, 1.35, 1.7);
+      addWin(wx, 5.15, 4.32, 1.35, 1.7);
+    }
+    for (const wz of [-2.2, 1.2]) {
+      addWin(-12.42, 2.35, wz, 1.6, 1.7, true);
+      addWin(-12.42, 5.15, wz, 1.6, 1.7, true);
+      addWin(12.42, 2.35, wz, 1.6, 1.7, true);
+      addWin(12.42, 5.15, wz, 1.6, 1.7, true);
+    }
+    for (const wx of [7.2, 10.2]) addWin(wx, 5.15, 4.32, 1.35, 1.7);
+
+    // Closed 3-Bay Glass Front Entrance under Canopy + Closed Right-Wing Double Door
+    part(0, 1.65, 5.22, 6.8, 2.35, 0.14, whiteM, false);
+    for (const gx of [-2.2, -0.75, 0.75, 2.2]) part(gx, 1.60, 5.25, 1.25, 2.05, 0.10, glassM, false);
+    part(8.9, 1.35, 4.32, 2.1, 2.55, 0.14, whiteM, false);
+    part(8.42, 1.30, 4.35, 0.78, 2.05, 0.10, glassM, false);
+    part(9.38, 1.30, 4.35, 0.78, 2.05, 0.10, glassM, false);
+    part(8.9, 0.02, 5.1, 2.0, 0.04, 1.7, stepM, false);
+
+    // White Circular Medallion + Red Cross (+) above Canopy
+    const med = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, 0.14, 24), whiteM);
+    med.rotation.x = Math.PI / 2;
+    med.position.set(0, 5.65, 5.24);
+    hs.add(med);
+    part(0, 5.65, 5.34, 1.15, 0.36, 0.10, redM, false);
+    part(0, 5.65, 5.34, 0.36, 1.15, 0.10, redM, false);
+
+    // Center Roof Red "H" Helipad inside White Circle
+    const hpCan = document.createElement('canvas');
+    hpCan.width = 256; hpCan.height = 256;
+    const hpCtx = hpCan.getContext('2d');
+    hpCtx.fillStyle = '#c2c8d2';
+    hpCtx.fillRect(0, 0, 256, 256);
+    hpCtx.fillStyle = '#f4f6f8';
+    hpCtx.beginPath();
+    hpCtx.arc(128, 128, 102, 0, Math.PI * 2);
+    hpCtx.fill();
+    hpCtx.strokeStyle = '#c83228';
+    hpCtx.lineWidth = 14;
+    hpCtx.beginPath();
+    hpCtx.arc(128, 128, 94, 0, Math.PI * 2);
+    hpCtx.stroke();
+    hpCtx.fillStyle = '#c83228';
+    hpCtx.fillRect(82, 66, 22, 124);
+    hpCtx.fillRect(152, 66, 22, 124);
+    hpCtx.fillRect(82, 117, 92, 22);
+    const helipad = new THREE.Mesh(new THREE.PlaneGeometry(8.0, 8.0), new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(hpCan), roughness: 0.9 }));
+    helipad.rotation.x = -Math.PI / 2;
+    helipad.position.set(0, 9.18, 0.6);
+    hs.add(helipad);
+
+    // Left Wing Rooftop HVAC / Fan Units (4 units in 2x2 grid)
+    for (const [fx, fz] of [[-10.2, -1.8], [-7.4, -1.8], [-10.2, 1.0], [-7.4, 1.0]]) {
+      part(fx, 7.55, fz, 2.0, 0.36, 2.0, whiteM, false);
+      const fan = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.08, 14), darkM);
+      fan.position.set(fx, 7.75, fz);
+      hs.add(fan);
+    }
+
+    // Right Wing Rooftop Radio Mast (red & white bands + 4 guy wires + blinking red beacon)
+    for (let s = 0; s < 6; s++) {
+      part(8.8, 7.65 + s * 0.55, -0.5, 0.22, 0.55, 0.22, s % 2 ? whiteM : redM, false);
+    }
+    const mastTop = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.08, 2.2, 6), whiteM);
+    mastTop.position.set(8.8, 11.75, -0.5);
+    hs.add(mastTop);
+    const wireMat = new THREE.LineBasicMaterial({ color: 0x333840 });
+    for (const [gx, gz] of [[6.4, 2.2], [11.2, 2.2], [6.4, -3.2], [11.2, -3.2]]) {
+      const wg = new THREE.BufferGeometry().setFromPoints([new V(8.8, 10.6, -0.5), new V(gx, 7.42, gz)]);
+      hs.add(new THREE.Line(wg, wireMat));
+    }
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff3322 }));
+    beacon.position.set(8.8, 12.9, -0.5);
+    hs.add(beacon);
+    animatedProps.push({ update(t) { beacon.visible = Math.sin(t * 7 + 1.5) > -0.2; } });
+
+    // Front Grass Planters with Low-Poly Tree & Bushes
+    const addPlanter = (px, pz, pw, pd, tree = false) => {
+      part(px, 0.14, pz, pw + 0.3, 0.24, pd + 0.3, curbM, true, 'hit_wall');
+      part(px, 0.20, pz, pw, 0.22, pd, grassM, false);
+      if (tree) {
+        part(px, 1.0, pz, 0.22, 1.6, 0.22, trunkM, false);
+        const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(0.85, 0), leafM);
+        crown.position.set(px, 2.1, pz);
+        crown.castShadow = true;
+        hs.add(crown);
+      } else {
+        const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(0.45, 0), leafM);
+        bush.position.set(px, 0.62, pz);
+        bush.scale.set(0.9, 1.25, 0.9);
+        bush.castShadow = true;
+        hs.add(bush);
+      }
+    };
+    addPlanter(-9.8, 5.4, 3.6, 1.4, true);
+    addPlanter(6.8, 5.1, 1.4, 1.2, false);
+    addPlanter(11.0, 5.1, 1.4, 1.2, false);
+  }
+  buildHospital(30, 130);
+
+  // Glowing 3D Hospital Heart Pickup in front of City Hospital steps (refills player health bar!)
+  const heartGroup = new THREE.Group();
+  heartGroup.position.set(30, GROUND_Y + 1.25, 120.8);
+  const hShape = new THREE.Shape();
+  hShape.moveTo(0, -0.45);
+  hShape.bezierCurveTo(0.08, -0.40, 0.56, -0.05, 0.56, 0.28);
+  hShape.bezierCurveTo(0.56, 0.55, 0.22, 0.65, 0, 0.36);
+  hShape.bezierCurveTo(-0.22, 0.65, -0.56, 0.55, -0.56, 0.28);
+  hShape.bezierCurveTo(-0.56, -0.05, -0.08, -0.40, 0, -0.45);
+  const hGeo = new THREE.ExtrudeGeometry(hShape, { depth: 0.24, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.05, bevelSegments: 2 });
+  hGeo.center();
+  const heartMat = new THREE.MeshStandardMaterial({
+    color: 0xff2850,
+    emissive: 0xff1644,
+    emissiveIntensity: 0.95,
+    roughness: 0.25,
+    metalness: 0.15,
+  });
+  const heartMesh = new THREE.Mesh(hGeo, heartMat);
+  heartMesh.castShadow = true;
+  const heartRingMat = new THREE.MeshBasicMaterial({ color: 0xff4d75, transparent: true, opacity: 0.55, side: THREE.DoubleSide });
+  const heartRing = new THREE.Mesh(new THREE.RingGeometry(0.65, 0.88, 24), heartRingMat);
+  heartRing.rotation.x = -Math.PI / 2;
+  heartRing.position.y = -1.18;
+  const heartLight = new THREE.PointLight(0xff3366, 2.8, 10, 1.5);
+  heartGroup.add(heartMesh, heartRing, heartLight);
+  scene.add(heartGroup);
+  const hospitalHeart = {
+    group: heartGroup,
+    mesh: heartMesh,
+    mat: heartMat,
+    ringMat: heartRingMat,
+    light: heartLight,
+    pos: new V(30, GROUND_Y + 1.25, 120.8),
+    cool: 0,
+  };
+
+  // 6. Custom Low-Poly Police Station (South Blvd, x=76, z=130, facing North toward road z=112)
+  // Solid exterior civic building matching the reference: 2-wing layout, white portico columns, POLICE fascia,
+  // rooftop Helipad (H), shield+star badges, quoin corners, rooftop striped antenna mast, planters, and closed doors.
+  function buildPoliceStation(cx, cz) {
+    const ps = new THREE.Group();
+    ps.position.set(cx, GROUND_Y, cz);
+    ps.rotation.y = Math.PI; // local +Z faces world -Z (North toward South Blvd)
+    ps.updateMatrixWorld(true);
+    scene.add(ps);
+
+    const wallM = new THREE.MeshStandardMaterial({ color: 0xb4bcc8, roughness: 0.88 });
+    const blueM = new THREE.MeshStandardMaterial({ color: 0x26427c, roughness: 0.65 });
+    const whiteM = new THREE.MeshStandardMaterial({ color: 0xf1f3f6, roughness: 0.72 });
+    const roofM = new THREE.MeshStandardMaterial({ color: 0xc2c8d2, roughness: 0.9 });
+    const glassM = new THREE.MeshStandardMaterial({ color: 0x3b4958, roughness: 0.25, metalness: 0.25 });
+    const woodM = new THREE.MeshStandardMaterial({ color: 0xa6896e, roughness: 0.75 });
+    const stepM = new THREE.MeshStandardMaterial({ color: 0x9aa2ad, roughness: 0.9 });
+    const grassM = new THREE.MeshStandardMaterial({ color: 0x459a38, roughness: 0.9 });
+    const curbM = new THREE.MeshStandardMaterial({ color: 0x9c3d35, roughness: 0.85 });
+    const leafM = new THREE.MeshStandardMaterial({ color: 0x52ab44, roughness: 0.85, flatShading: true });
+    const trunkM = new THREE.MeshStandardMaterial({ color: 0x6f4f37, roughness: 0.9 });
+    const redM = new THREE.MeshStandardMaterial({ color: 0xc8372b, roughness: 0.7 });
+
+    const part = (lx, ly, lz, sx, sy, sz, mat, coll = false, snd = 'hit_wall') => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
+      m.position.set(lx, ly, lz);
+      m.castShadow = m.receiveShadow = true;
+      ps.add(m);
+      if (coll) {
+        const wx = cx - lx, wz = cz - lz, wy = GROUND_Y + ly;
+        staticColliders.push(createOBBFromBox(new THREE.Box3(
+          new V(wx - sx / 2, wy - sy / 2, wz - sz / 2),
+          new V(wx + sx / 2, wy + sy / 2, wz + sz / 2)
+        ), snd));
+      }
+      return m;
+    };
+
+    // Front porch steps (4 treads in front of center columns) + right wing entry pad
+    for (let s = 0; s < 4; s++) {
+      const step = part(0, 0.06 + s * 0.11, 7.15 - s * 0.34, 10.0, 0.11, 0.42, stepM, false);
+      ps.updateMatrixWorld(true);
+      groundMeshes.push(step);
+      landMeshes.push(step);
+    }
+    const porchFloor = part(0, 0.24, 5.4, 10.0, 0.48, 1.6, stepM, false);
+    ps.updateMatrixWorld(true);
+    groundMeshes.push(porchFloor);
+    landMeshes.push(porchFloor);
+    part(8.9, 0.02, 5.1, 2.0, 0.04, 1.7, stepM, false);
+
+    // Solid building volumes (no interior)
+    part(0, 4.4, 0.2, 10.4, 8.8, 10.0, wallM, true);       // Center block
+    part(-8.8, 3.6, -0.5, 7.2, 7.2, 9.6, wallM, true);    // Left wing
+    part(8.8, 3.6, -0.5, 7.2, 7.2, 9.6, wallM, true);     // Right wing
+    // Blue base plinths
+    part(0, 0.45, 0.2, 10.5, 0.9, 10.1, blueM, false);
+    part(-8.8, 0.45, -0.5, 7.3, 0.9, 9.7, blueM, false);
+    part(8.8, 0.45, -0.5, 7.3, 0.9, 9.7, blueM, false);
+
+    // Roofs & blue/white striped parapet cornices (register top deck slabs + helipad in roofMeshes for flush landing & walking!)
+    const centerRoof = part(0, 8.85, 0.6, 10.4, 0.32, 11.6, roofM, false);
+    const leftRoof = part(-8.8, 7.22, -0.5, 7.2, 0.28, 9.6, roofM, false);
+    const rightRoof = part(8.8, 7.22, -0.5, 7.2, 0.28, 9.6, roofM, false);
+    ps.updateMatrixWorld(true);
+    roofMeshes.push(centerRoof, leftRoof, rightRoof);
+    for (const [bx, by, bz, bw, bd] of [
+      [0, 9.08, 0.6, 10.6, 11.8],
+      [-8.8, 7.42, -0.5, 7.4, 9.8],
+      [8.8, 7.42, -0.5, 7.4, 9.8],
+    ]) {
+      const topSlab = part(bx, by, bz, bw, 0.18, bd, blueM, false);
+      ps.updateMatrixWorld(true);
+      roofMeshes.push(topSlab);
+      part(bx, by - 0.24, bz, bw + 0.05, 0.10, bd + 0.05, whiteM, false);
+      part(bx, by - 0.40, bz, bw + 0.05, 0.12, bd + 0.05, blueM, false);
+    }
+
+    // Two tall white portico columns at front corners of center block
+    for (const sx of [-4.65, 4.65]) {
+      part(sx, 0.55, 6.0, 0.72, 0.65, 0.72, blueM, true);
+      part(sx, 4.45, 6.0, 0.58, 7.2, 0.58, whiteM, true);
+      part(sx, 8.20, 6.0, 0.72, 0.42, 0.72, blueM, false);
+    }
+
+    // Blue quoin corner stones along vertical edges
+    for (let y = 1.1; y < 7.0; y += 0.52) {
+      for (const [qx, qz] of [[-12.35, 4.3], [-12.35, -5.2], [12.35, 4.3], [12.35, -5.2]]) {
+        part(qx, y, qz, 0.28, 0.24, 0.28, blueM, false);
+      }
+    }
+    for (let y = 1.1; y < 8.4; y += 0.52) {
+      part(-5.15, y, 5.15, 0.28, 0.24, 0.28, blueM, false);
+      part(5.15, y, 5.15, 0.28, 0.24, 0.28, blueM, false);
+    }
+
+    // Framed glass windows helper
+    const addWin = (wx, wy, wz, w = 1.35, h = 1.75, side = false) => {
+      if (!side) {
+        part(wx, wy, wz, w, h, 0.12, blueM, false);
+        part(wx, wy, wz + 0.03, w - 0.16, h - 0.16, 0.10, glassM, false);
+        part(wx, wy, wz + 0.06, 0.06, h - 0.16, 0.06, whiteM, false);
+        part(wx, wy + 0.25, wz + 0.06, w - 0.16, 0.06, 0.06, whiteM, false);
+        part(wx, wy - 0.25, wz + 0.06, w - 0.16, 0.06, 0.06, whiteM, false);
+      } else {
+        part(wx, wy, wz, 0.12, h, w, blueM, false);
+        part(wx + Math.sign(wx) * 0.03, wy, wz, 0.10, h - 0.16, w - 0.16, glassM, false);
+        part(wx + Math.sign(wx) * 0.06, wy, wz, 0.06, h - 0.16, 0.06, whiteM, false);
+        part(wx + Math.sign(wx) * 0.06, wy, wz, 0.06, 0.06, w - 0.16, whiteM, false);
+      }
+    };
+    // Center windows (2 stacked left & right)
+    for (const wx of [-2.75, 2.75]) {
+      addWin(wx, 4.15, 5.22, 1.35, 1.7);
+      addWin(wx, 6.25, 5.22, 1.35, 1.7);
+    }
+    // Left wing front & side windows (2x2 grid)
+    for (const wx of [-10.2, -7.2]) {
+      addWin(wx, 2.35, 4.32, 1.35, 1.7);
+      addWin(wx, 5.15, 4.32, 1.35, 1.7);
+    }
+    for (const wz of [-2.2, 1.2]) {
+      addWin(-12.42, 2.35, wz, 1.6, 1.7, true);
+      addWin(-12.42, 5.15, wz, 1.6, 1.7, true);
+      addWin(12.42, 2.35, wz, 1.6, 1.7, true);
+      addWin(12.42, 5.15, wz, 1.6, 1.7, true);
+    }
+    // Right wing upper front windows
+    for (const wx of [7.2, 10.2]) addWin(wx, 5.15, 4.32, 1.35, 1.7);
+
+    // Closed 3-Bay Main Entrance Doors (tan frames + twin glass panels per bay)
+    part(0, 3.05, 5.24, 5.9, 0.24, 0.18, woodM, false);
+    for (const bx of [-2.05, 0, 2.05]) {
+      part(bx, 1.72, 5.22, 1.82, 2.45, 0.14, woodM, false);
+      part(bx - 0.42, 1.72, 5.25, 0.68, 2.0, 0.10, glassM, false);
+      part(bx + 0.42, 1.72, 5.25, 0.68, 2.0, 0.10, glassM, false);
+    }
+    // Closed Right-Wing Secondary Door
+    part(8.9, 2.65, 4.34, 2.0, 0.22, 0.16, woodM, false);
+    part(8.9, 1.32, 4.32, 1.82, 2.45, 0.14, woodM, false);
+    part(8.48, 1.32, 4.35, 0.68, 2.0, 0.10, glassM, false);
+    part(9.32, 1.32, 4.35, 0.68, 2.0, 0.10, glassM, false);
+
+    // Heraldic Blue Police Shield + White Star Badge helper
+    function addBadge(bx, by, bz, scale = 1) {
+      const shShape = new THREE.Shape();
+      shShape.moveTo(0, 0.72);
+      shShape.lineTo(0.62, 0.55);
+      shShape.lineTo(0.55, -0.15);
+      shShape.lineTo(0, -0.78);
+      shShape.lineTo(-0.55, -0.15);
+      shShape.lineTo(-0.62, 0.55);
+      shShape.closePath();
+      const shield = new THREE.Mesh(new THREE.ExtrudeGeometry(shShape, { depth: 0.12, bevelEnabled: false }), blueM);
+      shield.position.set(bx, by, bz);
+      shield.scale.setScalar(scale);
+      ps.add(shield);
+
+      const stShape = new THREE.Shape();
+      for (let i = 0; i < 10; i++) {
+        const ang = (i * Math.PI) / 5 + Math.PI / 2;
+        const r = i % 2 === 0 ? 0.34 : 0.15;
+        if (i === 0) stShape.moveTo(Math.cos(ang) * r, Math.sin(ang) * r);
+        else stShape.lineTo(Math.cos(ang) * r, Math.sin(ang) * r);
+      }
+      stShape.closePath();
+      const star = new THREE.Mesh(new THREE.ExtrudeGeometry(stShape, { depth: 0.05, bevelEnabled: false }), whiteM);
+      star.position.set(bx, by - 0.03 * scale, bz + 0.11 * scale);
+      star.scale.setScalar(scale);
+      ps.add(star);
+    }
+    addBadge(0, 5.15, 5.22, 1.05);
+    addBadge(8.9, 3.45, 4.35, 0.65);
+
+    // Crisp "POLICE" Sign Plaque on Center Parapet
+    const pCan = document.createElement('canvas');
+    pCan.width = 512; pCan.height = 128;
+    const pCtx = pCan.getContext('2d');
+    pCtx.fillStyle = '#eff2f6';
+    pCtx.fillRect(0, 0, 512, 128);
+    pCtx.fillStyle = '#233f78';
+    pCtx.font = 'bold 88px system-ui, sans-serif';
+    pCtx.textAlign = 'center';
+    pCtx.textBaseline = 'middle';
+    pCtx.fillText('POLICE', 256, 68);
+    const pTex = new THREE.CanvasTexture(pCan);
+    const signBoard = new THREE.Mesh(new THREE.BoxGeometry(5.2, 1.0, 0.18), [whiteM, whiteM, whiteM, whiteM, new THREE.MeshStandardMaterial({ map: pTex, roughness: 0.7 }), whiteM]);
+    signBoard.position.set(0, 8.22, 6.22);
+    ps.add(signBoard);
+
+    // Rooftop Helipad ("H" inside white circle) on Center Roof
+    const hCan = document.createElement('canvas');
+    hCan.width = 256; hCan.height = 256;
+    const hCtx = hCan.getContext('2d');
+    hCtx.fillStyle = '#c2c8d2';
+    hCtx.fillRect(0, 0, 256, 256);
+    hCtx.strokeStyle = '#f8f9fa';
+    hCtx.lineWidth = 14;
+    hCtx.beginPath();
+    hCtx.arc(128, 128, 96, 0, Math.PI * 2);
+    hCtx.stroke();
+    hCtx.fillStyle = '#f8f9fa';
+    hCtx.fillRect(82, 66, 22, 124);
+    hCtx.fillRect(152, 66, 22, 124);
+    hCtx.fillRect(82, 117, 92, 22);
+    const helipad = new THREE.Mesh(new THREE.PlaneGeometry(8.2, 8.2), new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(hCan), roughness: 0.9 }));
+    helipad.rotation.x = -Math.PI / 2;
+    helipad.position.set(0, 9.18, 0.6);
+    ps.add(helipad);
+
+    // Right Wing Rooftop Radio Mast (red & white bands + 4 guy wires + blinking beacon)
+    for (let s = 0; s < 6; s++) {
+      part(8.8, 7.65 + s * 0.55, -0.5, 0.22, 0.55, 0.22, s % 2 ? whiteM : redM, false);
+    }
+    const mastTop = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.08, 2.2, 6), whiteM);
+    mastTop.position.set(8.8, 11.75, -0.5);
+    ps.add(mastTop);
+    const wireMat = new THREE.LineBasicMaterial({ color: 0x333840 });
+    for (const [gx, gz] of [[6.4, 2.2], [11.2, 2.2], [6.4, -3.2], [11.2, -3.2]]) {
+      const wg = new THREE.BufferGeometry().setFromPoints([new V(8.8, 10.6, -0.5), new V(gx, 7.42, gz)]);
+      ps.add(new THREE.Line(wg, wireMat));
+    }
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), new THREE.MeshBasicMaterial({ color: 0x2299ff }));
+    beacon.position.set(8.8, 12.9, -0.5);
+    ps.add(beacon);
+    animatedProps.push({ update(t) { beacon.visible = Math.sin(t * 7) > -0.2; } });
+
+    // Front Grass Planters with Low-Poly Tree & Bushes
+    const addPlanter = (px, pz, pw, pd, tree = false) => {
+      part(px, 0.14, pz, pw + 0.3, 0.24, pd + 0.3, curbM, true, 'hit_wall');
+      part(px, 0.20, pz, pw, 0.22, pd, grassM, false);
+      if (tree) {
+        part(px, 1.0, pz, 0.22, 1.6, 0.22, trunkM, false);
+        const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(0.85, 0), leafM);
+        crown.position.set(px, 2.1, pz);
+        crown.castShadow = true;
+        ps.add(crown);
+      } else {
+        const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(0.45, 0), leafM);
+        bush.position.set(px, 0.62, pz);
+        bush.scale.set(0.9, 1.25, 0.9);
+        bush.castShadow = true;
+        ps.add(bush);
+      }
+    };
+    addPlanter(-9.8, 5.4, 3.6, 1.4, true);
+    addPlanter(6.8, 5.1, 1.4, 1.2, false);
+    addPlanter(11.0, 5.1, 1.4, 1.2, false);
+  }
+  buildPoliceStation(76, 130);
+
+  // New South-East Civic & Residential District buildings along South Boulevard (z = 112)
+  placeExt('terrace', 4, 0.13, 130, 0, { addCollider: true });
+  placeExt('aptTower', 116, 0.13, 132, 0, { addCollider: true });
+  placeExt('officeBlock', 148, 0.13, 132, 0, { addCollider: true });
+  placeExt('house', 176, 0.13, 130, 0, { addCollider: true });
+  for (const x of [0, 12, 44, 62, 92, 132, 162]) {
+    placeExt('lamp', x, 0.13, 118, 0, { isDyn: true });
+    placeExt('tree', x + 5, 0.13, 119, 0, { addCollider: true, sound: 'hit_tree' });
+  }
+  placeExt('bench', 14, 0.13, 120, 0, { isDyn: true });
+  placeExt('bench', 61, 0.13, 120, 0, { isDyn: true });
+
+  // Sidewalk promenade connecting South Blvd (z = 112) to all houses, apartments, Hospital & Police Station
+  for (let px = 0; px <= 180; px += 4) placeExt('pave', px, GROUND_Y, 118, 0, { addGround: true, addLand: true });
+
+  /* South Suburbs (front yards linked to z = 72 street + West Residential links to x = -36 street) */
   placeExt('terrace', -28, 0.13, 82, 180, { addCollider: true });
   placeExt('house', 10, 0.13, 82, 180, { addCollider: true });
   placeExt('house', 32, 0.13, 82, 180, { addCollider: true });
+  for (const hx of [-28, 10, 32]) placeExt('pave', hx, GROUND_Y, 77, 0, { addGround: true, addLand: true });
+  placeExt('pave', -30, GROUND_Y, 44, 0, { addGround: true, addLand: true });
+  placeExt('pave', -30, GROUND_Y, 56, 0, { addGround: true, addLand: true });
 
   /* Fill Americana South Desert so it looks alive instead of flat empty sand */
   placeExt('house', -196, 0.13, 60, 0, { addCollider: true });
   placeExt('terrace', -214, 0.13, 60, 0, { addCollider: true });
-  placeExt('shed', -150, 0.13, 56, -90, { addCollider: true });
+  placeExt('shed', -144, 0.13, 58, -90, { addCollider: true });
   placeExt('petrol', -152, 0.13, 34, 90, { addCollider: false });
   for (const lx of [-184, -208, -224]) {
-    placeExt('lamp', lx, 0.13, 74, 0, { addCollider: true, sound: 'hit_metal' });
-    placeExt('tree', lx + 6, 0.13, 46, 0, { addCollider: true, sound: 'hit_tree' });
+    placeExt('lamp', lx, 0.13, 53, 0, { isDyn: true });
+    placeExt('tree', lx + 6, 0.13, 72, 0, { addCollider: true, sound: 'hit_tree' });
   }
 
   /* Level crossing warning signs */
@@ -977,11 +1753,13 @@ export async function buildWorld({ scene, load, prep }) {
   return {
     groundMeshes,
     landMeshes,
+    roofMeshes,
     staticColliders,
     dynProps,
     animatedProps,
     interiors,
     bridges,
+    hospitalHeart,
     waterMesh,
     trackSpline,
     getGroundHeight,

@@ -39,13 +39,48 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
 });
 
+/* Settings & Menu State */
+const cfg = Object.assign({
+  traffic: true,
+  god: false,
+  subtitles: true,
+  voices: true,
+  vol: 0.8,
+  qual: 'med',
+  shadows: true,
+  fog: 260,
+  sens: 1.0,
+}, JSON.parse(localStorage.getItem('freecity_cfg') || '{}'));
+let menuOpen = false, dmgFlashT = 0, toastT = 0;
+function saveCfg() { try { localStorage.setItem('freecity_cfg', JSON.stringify(cfg)); } catch {} }
+function showToast(msg, dur = 2.4) {
+  const el = $('toast');
+  if (!el) return;
+  el.textContent = msg;
+  el.style.opacity = '1';
+  toastT = dur;
+}
+function applySettings() {
+  if (listener) listener.setMasterVolume(cfg.vol);
+  renderer.shadowMap.enabled = cfg.shadows;
+  sun.castShadow = cfg.shadows;
+  const pr = cfg.qual === 'low' ? 1 : cfg.qual === 'high' ? Math.min(devicePixelRatio, 2) : Math.min(devicePixelRatio, 1.5);
+  renderer.setPixelRatio(pr);
+  renderer.setSize(innerWidth, innerHeight);
+  scene.fog.far = cfg.fog;
+  scene.fog.near = Math.max(40, cfg.fog * 0.28);
+  camera.far = cfg.fog + 90;
+  camera.updateProjectionMatrix();
+}
+
 /* Audio */
 const listener = new THREE.AudioListener();
 camera.add(listener);
+listener.setMasterVolume(cfg.vol);
 const buffers = {};
 const SOUND_NAMES = [
   'car_door', 'footstep', 'skid', 'horn', 'gunshot', 'jump', 'explosion',
-  'boat_loop', 'plane_loop', 'arrive', 'pickup',
+  'boat_loop', 'plane_loop', 'heli_loop', 'arrive', 'pickup',
   'hit_person', 'hit_car', 'hit_bike', 'hit_wall', 'hit_bin', 'hit_sign',
   'hit_signal', 'hit_metal', 'hit_wood', 'hit_glass', 'hit_bush', 'hit_tree',
   'hit_barrel', 'hit_cone', 'hit_hydrant',
@@ -65,7 +100,7 @@ function play(n, vol = 0.6, at = null) {
 
 let engineLoop = null, engineLoopName = '';
 function updateEngineAudio(activeVehicle) {
-  const want = !activeVehicle ? '' : activeVehicle.kind === 'boat' ? 'boat_loop' : activeVehicle.kind === 'plane' ? 'plane_loop' : '';
+  const want = !activeVehicle ? '' : activeVehicle.kind === 'boat' ? 'boat_loop' : activeVehicle.kind === 'plane' ? 'plane_loop' : activeVehicle.kind === 'heli' ? 'heli_loop' : '';
   if (want !== engineLoopName) {
     if (engineLoop) { try { engineLoop.stop(); engineLoop.disconnect(); } catch {} engineLoop = null; }
     engineLoopName = want;
@@ -82,16 +117,34 @@ function updateEngineAudio(activeVehicle) {
   }
 }
 
-/* Voice clips */
+/* Voice clips + subtitle toast */
 const voiceAudio = new Audio();
-let voiceCool = 0;
-function speak(prefix) {
-  if (voiceCool > 0) return;
-  voiceCool = 3.5;
-  const idx = 1 + Math.floor(Math.random() * 3);
+let voiceCool = 0, subT = 0;
+function speak(prefix, force = false) {
+  if (!cfg.voices) return;
+  if (!force && voiceCool > 0) return;
+  voiceCool = 2.6;
+  const maxIdx = /_bye$/.test(prefix) ? 2 : 3;
+  const idx = 1 + Math.floor(Math.random() * maxIdx);
   voiceAudio.src = `main/voices/${prefix}_${idx}.mp3`;
-  voiceAudio.volume = 0.55;
+  voiceAudio.volume = 0.6 * cfg.vol;
   voiceAudio.play().catch(() => {});
+  const text = window.SAY?.[prefix]?.[idx - 1];
+  const el = $('sub');
+  if (el && text && cfg.subtitles) {
+    el.textContent = text;
+    el.style.opacity = '1';
+    subT = 2.8;
+  }
+}
+
+function toggleMenu(force = null) {
+  menuOpen = force !== null ? force : !menuOpen;
+  $('menu')?.classList.toggle('open', menuOpen);
+  if (menuOpen) {
+    for (const k in keys) keys[k] = false;
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
 }
 
 /* Input */
@@ -105,21 +158,33 @@ const WARPS = {
   Digit5: [116, 48, 'East Airport'],
   Digit6: [6, -110, 'Central Train Station'],
   Digit7: [-60, 120, 'Outer Ocean Ferry Pier'],
+  Digit8: [30, 119, 'City Hospital'],
+  Digit9: [76, 119, 'Police Station'],
 };
 function press(k) {
   listener.context.resume();
+  if (k === 'KeyM') { toggleMenu(); return; }
+  if (menuOpen) return;
   keys[k] = true;
   if (k === 'KeyF') toggleVehicle();
   if (k === 'KeyE') toggleDoors();
-  if (k === 'KeyC' || k === 'KeyV') { freeCam = !freeCam; if (!freeCam && player) yaw = player.root.rotation.y; }
-  if (k === 'KeyH' && driving) play('horn');
+  if (k === 'KeyC' || k === 'KeyV') { freeCam = !freeCam; if ($('optCam')) $('optCam').value = freeCam ? 'free' : 'follow'; if (!freeCam && player) yaw = player.root.rotation.y; }
+  if (k === 'KeyH' && driving) {
+    play('horn');
+    for (const n of npcs) {
+      if (!n.dead && n.root.position.distanceTo(player.root.position) < 12) {
+        speak(n.isFemale ? 'female_angry' : 'male_angry');
+        break;
+      }
+    }
+  }
   if (WARPS[k] && !driving) {
     const [wx, wz, label] = WARPS[k];
     player.root.position.set(wx, world.getGroundHeight(wx, wz) + 0.2, wz);
     player.vy = 0;
     vel.set(0, 0, 0);
     play('arrive', 0.45);
-    $('msg') && ($('msg').textContent = label);
+    showToast(label, 1.8);
   }
 }
 addEventListener('keydown', e => {
@@ -128,10 +193,10 @@ addEventListener('keydown', e => {
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
-function look(dx, dy) { yaw -= dx * 0.0025; pitch = THREE.MathUtils.clamp(pitch + dy * 0.002, -0.5, 0.9); }
+function look(dx, dy) { yaw -= dx * 0.0025 * cfg.sens; pitch = THREE.MathUtils.clamp(pitch + dy * 0.002 * cfg.sens, -0.5, 0.9); }
 renderer.domElement.addEventListener('pointerdown', e => {
   listener.context.resume();
-  if (e.pointerType !== 'mouse') return;
+  if (menuOpen || e.pointerType !== 'mouse') return;
   if (document.pointerLockElement) keys.Mouse = true;
   else renderer.domElement.requestPointerLock();
 });
@@ -192,8 +257,20 @@ function pointHitsOBB(x, z, r, obb) {
 function checkStaticCollision(x, z, r, yMin, yMax, isBoat = false) {
   for (const b of world.staticColliders) {
     if (isBoat ? !b.isPier : b.isPier) continue;
-    if (yMax < b.minY || yMin > b.maxY) continue;
-    if (pointHitsOBB(x, z, r, b)) return b;
+    // +0.35m step/roof clearance so landing or walking on a building roof never snags the building box below!
+    if (yMax < b.minY || (yMin + 0.35) > b.maxY) continue;
+    if (!pointHitsOBB(x, z, r, b)) continue;
+    // When on/above a building's own roof terrace, ignore its parapet/trim box beneath the skids/feet
+    if (!isBoat && !b.isRailing && b.maxY > 2.4 && yMin >= b.maxY - 2.2) {
+      let surfY = world.getGroundHeight(x, z, yMin + 0.8);
+      if (surfY <= 1.2) {
+        const px = Math.max(b.cx - b.hx + 0.2, Math.min(b.cx + b.hx - 0.2, x));
+        const pz = Math.max(b.cz - b.hz + 0.2, Math.min(b.cz + b.hz - 0.2, z));
+        surfY = world.getGroundHeight(px, pz, yMin + 0.8);
+      }
+      if (surfY > 1.8 && yMin >= surfY - 0.45 && b.minY < surfY - 0.8 && b.maxY <= surfY + 2.2) continue;
+    }
+    return b;
   }
   return null;
 }
@@ -203,13 +280,60 @@ function circles(v, x, z, a) {
   return [-o, -o * 0.5, 0, o * 0.5, o].map(d => [x + s * d, z + c * d]);
 }
 
+const _boatRay = new THREE.Raycaster();
+function getBoatDeckAt(x, z, refY) {
+  let bestY = null, bestBoat = null;
+  for (const v of vehicles) {
+    if (v.kind !== 'boat' || v.dead > 0) continue;
+    const a = v.root.rotation.y, dx = x - v.root.position.x, dz = z - v.root.position.z;
+    const lx = dx * Math.cos(a) - dz * Math.sin(a);
+    const lz = dx * Math.sin(a) + dz * Math.cos(a);
+    if (Math.abs(lx) > v.w + 0.35 || Math.abs(lz) > v.half + 0.35) continue;
+    v.root.updateMatrixWorld(true);
+    const topOrigin = refY + 0.85;
+    _boatRay.ray.origin.set(x, topOrigin, z);
+    _boatRay.ray.direction.set(0, -1, 0);
+    _boatRay.far = Math.max(3.0, topOrigin - (WATER_Y - 1.5));
+    const hits = _boatRay.intersectObject(v.model, true);
+    const hit = hits.find(h => !/glass|window|glaz/i.test(h.object.name || '') && h.point.y >= v.root.position.y - 0.15);
+    _boatRay.far = Infinity;
+    if (hit && (bestY === null || hit.point.y > bestY)) {
+      bestY = hit.point.y;
+      bestBoat = v;
+    }
+  }
+  return bestBoat ? { boat: bestBoat, y: bestY } : null;
+}
+
+function getSurfaceHeight(x, z, refY = null) {
+  let y = world.getGroundHeight(x, z, refY);
+  if (refY !== null) {
+    const bd = getBoatDeckAt(x, z, refY);
+    if (bd && bd.y > y) y = bd.y;
+  }
+  return y;
+}
+
 function checkCollision(x, z, r, self = null, yPos = 0.2) {
   const isBoat = self?.kind === 'boat';
   const hitBox = checkStaticCollision(x, z, r, yPos, yPos + 2.0, isBoat);
   if (hitBox) return hitBox;
+  // On-foot entities collide cleanly with upright street props instead of breaking/walking through them
+  if (!self && world?.dynProps) {
+    for (const dp of world.dynProps) {
+      const effH = propEffHalfH(dp);
+      if (Math.abs(_upVec.y) < 0.7) continue;
+      if (Math.abs((dp.pos.y - effH) - yPos) > 1.5) continue;
+      const dx = x - dp.pos.x, dz = z - dp.pos.z;
+      const pr = Math.min(0.45, dp.radius * 0.65);
+      if (dx * dx + dz * dz < (r + pr) * (r + pr)) return dp;
+    }
+  }
   for (const v of vehicles) {
     if (v === self || v.dead > 0) continue;
     if (Math.abs(v.root.position.y - yPos) > 4.5) continue;
+    // Allow player on foot to stand & walk freely inside/on boat decks; hull still blocks swimmers outside
+    if (!self && v.kind === 'boat' && yPos > v.root.position.y + 0.22) continue;
     for (const c of circles(v, v.root.position.x, v.root.position.z, v.root.rotation.y)) {
       if ((x - c[0]) ** 2 + (z - c[1]) ** 2 < (r + v.w) ** 2) return v;
     }
@@ -248,7 +372,7 @@ function spawnParticle(pos, color, size, vy, life, spread = 1.5) {
   });
 }
 
-function triggerExplosion(v) {
+function triggerExplosion(v, byPlayer = false) {
   if (v.exploded) return;
   v.exploded = true;
   v.dead = 12;
@@ -257,15 +381,19 @@ function triggerExplosion(v) {
   for (let i = 0; i < 18; i++) {
     spawnParticle(v.root.position.clone().add(new V(0, 1, 0)), i % 2 ? 0xff6611 : 0x333333, 0.45 + Math.random() * 0.6, 3 + Math.random() * 6, 1.1, 7);
   }
+  const blastDist = player.root.position.distanceTo(v.root.position);
   if (driving === v) {
     driving = null;
     player.root.position.set(v.root.position.x + 3, world.getGroundHeight(v.root.position.x + 3, v.root.position.z) + 0.5, v.root.position.z);
     player.root.visible = gun.visible = true;
     setAnim(player, 'Idle');
+    damagePlayer(45);
+  } else if (blastDist < 12) {
+    damagePlayer(Math.round((12 - blastDist) * 4));
   }
   for (const n of npcs) {
     if (!n.dead && n.root.position.distanceTo(v.root.position) < 12) {
-      knockNPC(n, v.root.position, 14);
+      knockNPC(n, v.root.position, 14, byPlayer);
     }
   }
 }
@@ -405,6 +533,122 @@ function buildSitClip(gltf, model) {
   return new THREE.AnimationClip('Sit', 1, tracks);
 }
 
+/* Build keyframed skeletal Climb, Swim (freestyle crawl) and SwimIdle (tread water) clips */
+function buildActionClips(gltf, model) {
+  const idle = THREE.AnimationClip.findByName(gltf.animations, 'Idle') || gltf.animations[0];
+  if (!idle) return {};
+  const bones = {};
+  model.traverse(o => { if (o.isBone) bones[o.name] = o; });
+  const hips = bones.Hips;
+  const hy0 = hips ? hips.position.y : 0.84;
+  const mulQ = (...qs) => qs.reduce((a, b) => a.clone().multiply(b)).normalize();
+  const qX = a => new THREE.Quaternion().setFromAxisAngle(new V(1, 0, 0), a);
+  const qY = a => new THREE.Quaternion().setFromAxisAngle(new V(0, 1, 0), a);
+  const qZ = a => new THREE.Quaternion().setFromAxisAngle(new V(0, 0, 1), a);
+
+  function buildCycleClip(name, times, hipPosFn, poseMap) {
+    const tracks = [];
+    for (const tr of idle.tracks) {
+      const dot = tr.name.lastIndexOf('.');
+      const nodeName = dot >= 0 ? tr.name.slice(0, dot) : tr.name;
+      const prop = dot >= 0 ? tr.name.slice(dot + 1) : '';
+      if (nodeName === 'Hips' && prop === 'position') {
+        const vals = [];
+        for (const t of times) vals.push(...hipPosFn(t));
+        tracks.push(new THREE.VectorKeyframeTrack(tr.name, times, vals));
+      } else if (prop === 'quaternion' && poseMap[nodeName]) {
+        const vals = [];
+        for (const q of poseMap[nodeName]) vals.push(q.x, q.y, q.z, q.w);
+        tracks.push(new THREE.QuaternionKeyframeTrack(tr.name, times, vals));
+      } else {
+        tracks.push(tr.clone());
+      }
+    }
+    return new THREE.AnimationClip(name, times[times.length - 1], tracks);
+  }
+
+  // 1. Climbing animation: alternating high reach & pull-up with opposite knee drive
+  const cT = [0, 0.25, 0.5, 0.75, 1.0];
+  const LHigh = mulQ(qX(0.55), qZ(1.38)), LPull = mulQ(qY(-1.25), qZ(-0.25));
+  const RHigh = mulQ(qX(0.55), qZ(-1.38)), RPull = mulQ(qY(1.25), qZ(0.25));
+  const LMid = mulQ(qY(-1.1), qZ(0.55)), RMid = mulQ(qY(1.1), qZ(-0.55));
+  const climbClip = buildCycleClip(
+    'Climb',
+    cT,
+    t => [0, hy0 * (0.94 + Math.sin(t * Math.PI * 4) * 0.05), 0.06],
+    {
+      Hips: [qX(0.22), qX(0.20), qX(0.22), qX(0.20), qX(0.22)],
+      Spine: [qX(-0.06), qX(-0.04), qX(-0.06), qX(-0.04), qX(-0.06)],
+      Neck: [qX(-0.24), qX(-0.24), qX(-0.24), qX(-0.24), qX(-0.24)],
+      LeftArm: [LHigh, LMid, LPull, LMid, LHigh],
+      RightArm: [RPull, RMid, RHigh, RMid, RPull],
+      LeftForeArm: [qZ(0.45), qZ(0.95), qZ(1.25), qZ(0.75), qZ(0.45)],
+      RightForeArm: [qZ(-1.25), qZ(-0.75), qZ(-0.45), qZ(-0.95), qZ(-1.25)],
+      LeftUpLeg: [qX(-0.35), qX(-0.85), qX(-1.25), qX(-0.70), qX(-0.35)],
+      RightUpLeg: [qX(-1.25), qX(-0.70), qX(-0.35), qX(-0.85), qX(-1.25)],
+      LeftLeg: [qX(0.45), qX(1.05), qX(1.45), qX(0.85), qX(0.45)],
+      RightLeg: [qX(1.45), qX(0.85), qX(0.45), qX(1.05), qX(1.45)],
+    }
+  );
+
+  // 2. Freestyle Swim animation: prone body + head lifted forward + alternating crawl stroke + flutter kick
+  const sT = [0, 0.25, 0.5, 0.75, 1.0];
+  const sL0 = mulQ(qX(0.15), qZ(1.42));           // Reach overhead ahead in water
+  const sL1 = mulQ(qX(1.25), qZ(0.35));           // Pull down through water
+  const sL2 = mulQ(qX(1.65), qZ(-0.95));          // Finish push past hip
+  const sL3 = mulQ(qX(-0.75), qZ(0.45));          // Recover elbow up over surface
+  const sR0 = mulQ(qX(1.65), qZ(0.95));
+  const sR1 = mulQ(qX(-0.75), qZ(-0.45));
+  const sR2 = mulQ(qX(0.15), qZ(-1.42));
+  const sR3 = mulQ(qX(1.25), qZ(-0.35));
+  const swimClip = buildCycleClip(
+    'Swim',
+    sT,
+    t => [0, hy0 * 0.92 + Math.sin(t * Math.PI * 2) * 0.04, 0.05],
+    {
+      Hips: [
+        mulQ(qX(1.18), qY(-0.14)),
+        mulQ(qX(1.20), qY(0)),
+        mulQ(qX(1.18), qY(0.14)),
+        mulQ(qX(1.20), qY(0)),
+        mulQ(qX(1.18), qY(-0.14)),
+      ],
+      Spine1: [qX(-0.18), qX(-0.16), qX(-0.18), qX(-0.16), qX(-0.18)],
+      Neck: [qX(-0.45), qX(-0.42), qX(-0.45), qX(-0.42), qX(-0.45)],
+      Head: [qX(-0.36), qX(-0.36), qX(-0.36), qX(-0.36), qX(-0.36)],
+      LeftArm: [sL0, sL1, sL2, sL3, sL0],
+      RightArm: [sR0, sR1, sR2, sR3, sR0],
+      LeftForeArm: [qY(-0.15), qY(-0.55), qY(-0.15), qZ(0.75), qY(-0.15)],
+      RightForeArm: [qY(0.15), qZ(-0.75), qY(0.15), qY(0.55), qY(0.15)],
+      LeftUpLeg: [qX(-0.28), qX(0.05), qX(0.28), qX(-0.05), qX(-0.28)],
+      RightUpLeg: [qX(0.28), qX(-0.05), qX(-0.28), qX(0.05), qX(0.28)],
+      LeftLeg: [qX(0.22), qX(0.42), qX(0.20), qX(0.38), qX(0.22)],
+      RightLeg: [qX(0.20), qX(0.38), qX(0.22), qX(0.42), qX(0.20)],
+    }
+  );
+
+  // 3. Treading Water (SwimIdle) animation: gentle vertical bob + sculling arms + frog/flutter legs
+  const swimIdleClip = buildCycleClip(
+    'SwimIdle',
+    [0, 0.5, 1.0],
+    t => [0, hy0 * 0.88 + Math.sin(t * Math.PI * 2) * 0.04, 0],
+    {
+      Hips: [qX(0.12), qX(0.16), qX(0.12)],
+      Spine1: [qX(-0.06), qX(-0.08), qX(-0.06)],
+      LeftArm: [mulQ(qY(-0.75), qZ(-0.55)), mulQ(qY(-0.25), qZ(-0.75)), mulQ(qY(-0.75), qZ(-0.55))],
+      RightArm: [mulQ(qY(0.25), qZ(0.75)), mulQ(qY(0.75), qZ(0.55)), mulQ(qY(0.25), qZ(0.75))],
+      LeftForeArm: [qY(-0.65), qY(-0.45), qY(-0.65)],
+      RightForeArm: [qY(0.45), qY(0.65), qY(0.45)],
+      LeftUpLeg: [qX(-0.42), qX(-0.72), qX(-0.42)],
+      RightUpLeg: [qX(-0.72), qX(-0.42), qX(-0.72)],
+      LeftLeg: [qX(0.65), qX(1.05), qX(0.65)],
+      RightLeg: [qX(1.05), qX(0.65), qX(1.05)],
+    }
+  );
+
+  return { Climb: climbClip, Swim: swimClip, SwimIdle: swimIdleClip };
+}
+
 /* Characters */
 function makeCharacter(gltf) {
   const root = new THREE.Group();
@@ -428,6 +672,10 @@ function makeCharacter(gltf) {
     if (motoClip) acts.MotoRide = mixer.clipAction(motoClip);
     const bikeClip = buildTwoWheelRideClip(gltf, model, true);
     if (bikeClip) acts.BikeRide = mixer.clipAction(bikeClip);
+    const extraClips = buildActionClips(gltf, model);
+    for (const [k, clip] of Object.entries(extraClips)) {
+      if (clip) acts[k] = mixer.clipAction(clip);
+    }
   } else {
     model = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 1.7, 8).translate(0, 0.85, 0), new THREE.MeshStandardMaterial({ color: 0x3366aa }));
   }
@@ -456,8 +704,12 @@ function setAnim(ch, n, instant = false) {
 
 function setupPlayer(gltf) {
   player = makeCharacter(gltf);
+  player.hp = 100;
+  player.maxHp = 100;
+  player.invulnT = 0;
   player.root.position.set(-4, world.getGroundHeight(-4, -4), -4);
   player.root.rotation.y = yaw;
+  updateHealthHUD();
   gun = new THREE.Group();
   const m = new THREE.MeshStandardMaterial({ color: 0x222222, metalness: 0.8, roughness: 0.35 });
   const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, 0.36), m); barrel.position.z = 0.14;
@@ -469,14 +721,104 @@ function setupPlayer(gltf) {
   player.hand = player.model.getObjectByName('RightHand');
 }
 
-function createNPC(gltf, x, z, isFemale = false) {
-  const n = makeCharacter(gltf);
-  n.root.position.set(x, world.getGroundHeight(x, z), z);
-  Object.assign(n, { home: new V(x, 0, z), target: null, wait: Math.random() * 3, dead: 0, isFemale });
-  npcs.push(n);
+function updateHealthHUD() {
+  if (!player) return;
+  const pct = Math.max(0, Math.min(100, Math.round(player.hp)));
+  const fill = $('hpFill'), num = $('hpNum');
+  if (fill) {
+    fill.style.width = pct + '%';
+    fill.style.background = pct > 60 ? '#44dd66' : pct > 30 ? '#ffbb22' : '#ff3344';
+  }
+  if (num) num.textContent = pct;
 }
 
-function knockNPC(n, fromPos, force = 8) {
+function respawnAtHospital(msg = '🏥 Recovered at City Hospital!') {
+  if (driving) {
+    if (driving.kind !== 'train') driving.speed = 0;
+    driving = null;
+  }
+  vehAnim = null;
+  player.hp = player.maxHp;
+  player.invulnT = 1.5;
+  player.vy = 0;
+  vel.set(0, 0, 0);
+  const hx = 30, hz = 119;
+  player.root.position.set(hx, world.getGroundHeight(hx, hz) + 0.15, hz);
+  player.root.rotation.set(0, 0, 0);
+  player.root.visible = gun.visible = true;
+  setAnim(player, 'Idle', true);
+  updateEngineAudio(null);
+  updateHealthHUD();
+  play('arrive', 0.5);
+  showToast(msg, 2.5);
+}
+
+function damagePlayer(amount) {
+  if (!player || cfg.god || amount <= 0 || player.invulnT > 0) return;
+  player.hp = Math.max(0, player.hp - amount);
+  player.invulnT = 0.65;
+  dmgFlashT = 0.35;
+  $('dmgFlash') && ($('dmgFlash').style.opacity = '1');
+  updateHealthHUD();
+  play('hit_person', 0.65);
+  if (player.hp <= 0) {
+    respawnAtHospital('🏥 Downed! Treated at City Hospital');
+  }
+}
+
+function updateHospitalHeart(dt, now) {
+  const hh = world.hospitalHeart;
+  if (!hh) return;
+  hh.group.rotation.y += dt * 2.1;
+  hh.group.position.y = hh.pos.y + Math.sin(now * 3.0) * 0.14;
+  if (hh.cool > 0) {
+    hh.cool -= dt;
+    hh.group.scale.setScalar(0.55);
+    hh.mat.emissiveIntensity = 0.2;
+    hh.ringMat.opacity = 0.15;
+    hh.light.intensity = 0.4;
+    return;
+  }
+  hh.group.scale.setScalar(1.0);
+  hh.mat.emissiveIntensity = 0.75 + Math.sin(now * 4.5) * 0.35;
+  hh.ringMat.opacity = 0.45 + Math.sin(now * 4.5) * 0.2;
+  hh.light.intensity = 2.4 + Math.sin(now * 4.5) * 0.8;
+
+  const p = driving ? driving.root.position : player.root.position;
+  if (p.distanceTo(hh.pos) < 2.5 && player.hp < player.maxHp) {
+    player.hp = player.maxHp;
+    updateHealthHUD();
+    play('pickup', 0.85);
+    for (let i = 0; i < 14; i++) {
+      spawnParticle(hh.pos.clone(), i % 2 ? 0xff4477 : 0xffd21f, 0.16, 2.5 + Math.random() * 3, 0.75, 4);
+    }
+    showToast('❤️ Health Refilled (100%)', 2.4);
+    hh.cool = 8.0;
+  }
+}
+
+function createNPC(entry, x, z, opts = {}) {
+  const gltf = entry?.gltf || entry;
+  const isFemale = !!entry?.isFemale;
+  const n = makeCharacter(gltf);
+  n.root.position.set(x, world.getGroundHeight(x, z), z);
+  if (opts.yaw !== undefined) n.root.rotation.y = opts.yaw;
+  Object.assign(n, {
+    home: new V(x, 0, z),
+    target: null,
+    wait: Math.random() * 3,
+    dead: 0,
+    isFemale,
+    isPolice: !!opts.isPolice,
+    guard: !!opts.guard,
+    guardYaw: opts.yaw ?? 0,
+    patrolRadius: opts.patrolRadius ?? 20,
+  });
+  npcs.push(n);
+  return n;
+}
+
+function knockNPC(n, fromPos, force = 8, byPlayer = true) {
   n.dead = 7;
   const d = n.root.position.clone().sub(fromPos);
   d.y = 0;
@@ -487,7 +829,7 @@ function knockNPC(n, fromPos, force = 8) {
   n.vy = 4.5 + Math.min(5, force * 0.35);
   n.root.rotation.x = -Math.PI / 2;
   play('hit_person', 0.75, n.root.position);
-  speak(n.isFemale ? 'female_hit' : 'male_hit');
+  if (byPlayer) speak(n.isFemale ? 'female_hit' : 'male_hit');
 }
 
 /* Vehicles, Boats, Trains, Airliner */
@@ -520,12 +862,16 @@ function setupVehicle(gltf, spec, driverGltf = null) {
   model.traverse(o => { const re = /door|porta|porte|tür|ramp/i; if (re.test(o.name) && !re.test(o.parent?.name || '')) found.push(o); });
   const doors = found.map(d => {
     const b = new THREE.Box3().setFromObject(d), c = b.getCenter(new V()), s = Math.sign(c.x) || 1;
+    const name = (d.name || '').toLowerCase();
+    if (kind === 'heli') {
+      // Helicopter cabin doors slide aft along local Z (-0.95m)
+      return { node: d, baseZ: d.position.z, slideZ: -0.95, side: s, frontScore: c.z * f, isRearOrTrunk: false, isDriverHint: s > 0, name };
+    }
     const pivot = new THREE.Group();
     pivot.position.set(s > 0 ? b.max.x : b.min.x, c.y, f > 0 ? b.max.z : b.min.z);
     model.add(pivot); pivot.updateMatrixWorld(true); pivot.attach(d);
     // Front score: higher means closer to the front of the vehicle (skip rear doors/trunks when choosing driverDoor)
     const frontScore = c.z * f;
-    const name = (d.name || '').toLowerCase();
     const isRearOrTrunk = /rear|back|boot|trunk|tailgate|hatch|ramp/.test(name);
     const isDriverHint = /fl\b|front-?l|driver|left/.test(name);
     return { pivot, side: s, frontScore, isRearOrTrunk, isDriverHint, name, angle: -f * s * 1.18 };
@@ -546,18 +892,17 @@ function setupVehicle(gltf, spec, driverGltf = null) {
   if (f < 0) inner.rotation.y = Math.PI;
   root.add(inner);
 
-  const marker = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), new THREE.MeshBasicMaterial({ color: kind === 'boat' ? 0x33ddff : kind === 'plane' ? 0xff6633 : 0xffd21f }));
-  marker.position.y = (kind === 'boat' ? box.max.y : size.y) + 1.1;
-  root.add(marker);
-
   const isTwoWheel = opts.seatAnim === 'BikeRide' || opts.seatAnim === 'MotoRide';
   const v = {
-    root, inner, model, doors, driverDoor, marker, kind, isTwoWheel,
+    root, inner, model, doors, driverDoor, kind, isTwoWheel,
     open: false, openDriver: false, doorCloseT: 0, speed: 0, max,
-    w: Math.min(size.x / 2, kind === 'plane' ? 3.5 : size.x / 2),
-    half: size.z / 2,
+    w: kind === 'heli' ? 1.35 : Math.min(size.x / 2, kind === 'plane' ? 3.5 : size.x / 2),
+    half: kind === 'heli' ? 3.2 : size.z / 2,
     stolen: false, skid: 0,
     wheels: [], steerNodes: [], props: [], cranks: null, bikeLean: null, kickstand: null,
+    rotorMain: model.getObjectByName('rotor-main') || null,
+    rotorTail: model.getObjectByName('rotor-tail') || null,
+    rotorSpeed: 0,
     crankAngle: 0, lean: isTwoWheel ? 0.09 : 0, steerAngle: 0,
     wheelDir: f,
     seatLat: opts.seatLat ?? (kind === 'boat' ? -0.35 : (size.x < 1.3 ? 0 : 0.34)),
@@ -573,11 +918,24 @@ function setupVehicle(gltf, spec, driverGltf = null) {
   };
 
   if (v.ai && driverGltf) {
-    const driver = makeCharacter(driverGltf);
+    const dGltf = driverGltf.gltf || driverGltf;
+    const driver = makeCharacter(dGltf);
+    driver.isFemale = !!driverGltf.isFemale;
     driver.root.position.set(v.seatLat, v.seatHeight, v.seatOffset);
     setAnim(driver, v.seatAnim, true);
     root.add(driver.root);
     v.aiDriver = driver;
+    v.passengers = v.ai.isBus ? 2 : 0;
+  }
+  // Flashing red/blue lightbar spheres on patrolling police vehicles!
+  if (v.ai?.isPolice) {
+    const lbY = size.y + 0.08;
+    const redL = new THREE.Mesh(new THREE.SphereGeometry(0.14, 6, 4), new THREE.MeshBasicMaterial({ color: 0xff2222 }));
+    const blueL = new THREE.Mesh(new THREE.SphereGeometry(0.14, 6, 4), new THREE.MeshBasicMaterial({ color: 0x2288ff }));
+    redL.position.set(-0.34, lbY, 0);
+    blueL.position.set(0.34, lbY, 0);
+    root.add(redL, blueL);
+    v.lightbar = { redL, blueL };
   }
 
   /* Collect wheels, steering knuckles, cranks, bike-lean, and propellers */
@@ -703,14 +1061,10 @@ function setupTrain(gltf, startS, cruiseSpeed, maxSpeed, label) {
     scene.add(coach);
   }
 
-  const marker = new THREE.Mesh(new THREE.SphereGeometry(0.32, 8, 6), new THREE.MeshBasicMaterial({ color: 0x55ff77 }));
-  marker.position.y = size.y + 1.2;
-  root.add(marker);
-
   root.rotation.order = 'YXZ';
   scene.add(root);
   const tr = {
-    root, marker, kind: 'train', label,
+    root, kind: 'train', label,
     s: startS, speed: cruiseSpeed, cruise: cruiseSpeed, max: maxSpeed,
     w: size.x / 2, half: 2 * spacing + size.z / 2,
     mass: 15, seatOffset: size.z * 0.32, seatHeight: 1.2,
@@ -733,11 +1087,18 @@ function nearest() {
 
 function getDoorStandPos(v, side = 1) {
   const a = v.root.rotation.y, p = v.root.position;
-  const dist = v.w + 0.95;
-  const off = v.seatOffset || 0;
+  const dist = v.w + (v.kind === 'heli' ? 0.65 : 0.95);
+  const off = v.kind === 'heli' ? -0.15 : (v.seatOffset || 0);
   const ex = p.x + Math.cos(a) * dist * side + Math.sin(a) * off;
   const ez = p.z - Math.sin(a) * dist * side + Math.cos(a) * off;
-  const gy = world.getGroundHeight(ex, ez);
+  let gy = world.getGroundHeight(ex, ez, p.y);
+  if (v.kind === 'heli' && p.y > 1.5 && gy < p.y - 1.2) {
+    const ox = p.x - Math.cos(a) * dist * side + Math.sin(a) * off;
+    const oz = p.z + Math.sin(a) * dist * side + Math.cos(a) * off;
+    const ogy = world.getGroundHeight(ox, oz, p.y);
+    if (ogy >= p.y - 1.2) return new V(ox, ogy, oz);
+    gy = Math.max(gy, p.y - 0.15);
+  }
   return new V(ex, v.kind === 'boat' ? Math.max(gy, WATER_Y - 1.1) : gy, ez);
 }
 
@@ -753,15 +1114,50 @@ function getSeatWorldPos(v) {
 
 function findSafeExitPos(v) {
   const a = v.root.rotation.y, p = v.root.position;
-  for (const [s, f] of [[1, 0], [-1, 0], [0, -1], [0, 1]]) {
-    const dist = s ? v.w + 1.05 : v.half + 1.2;
+  if (v.kind === 'boat') {
+    const off = v.seatOffset || 0;
+    const oppSide = v.seatLat ? -Math.sign(v.seatLat) * 0.5 : 0.4;
+    const boatSpots = [
+      [0.15, off - 1.35],
+      [0, off - 1.7],
+      [-0.25, off - 1.35],
+      [oppSide, off - 0.85],
+      [0, off - 2.3],
+      [0.85, off - 1.2],
+      [-0.85, off - 1.2],
+    ];
+    for (const [lx, lz] of boatSpots) {
+      const ex = p.x + Math.sin(a) * lz + Math.cos(a) * lx;
+      const ez = p.z + Math.cos(a) * lz - Math.sin(a) * lx;
+      const bd = getBoatDeckAt(ex, ez, p.y + v.seatHeight + 0.6);
+      if (bd && bd.boat === v && bd.y >= p.y - 0.15 && bd.y <= p.y + v.seatHeight + 0.45) {
+        return new V(ex, bd.y, ez);
+      }
+    }
+    const ex = p.x + Math.sin(a) * (off - 1.45);
+    const ez = p.z + Math.cos(a) * (off - 1.45);
+    return new V(ex, p.y + Math.max(0.48, v.seatHeight - 0.15), ez);
+  }
+  let fallback = null;
+  const candidates = v.kind === 'heli'
+    ? [
+        [1, -0.15, v.w + 0.65], [-1, -0.15, v.w + 0.65],
+        [1, 0, v.w + 1.05], [-1, 0, v.w + 1.05],
+        [0, 1, 2.2], [0, -1, 2.2],
+        [0, 1, v.half + 1.0], [0, -1, v.half + 1.0],
+      ]
+    : [[1, 0, v.w + 1.05], [-1, 0, v.w + 1.05], [0, -1, v.half + 1.2], [0, 1, v.half + 1.2]];
+  for (const [s, f, dist] of candidates) {
     const ex = p.x + Math.cos(a) * dist * s + Math.sin(a) * dist * f;
     const ez = p.z - Math.sin(a) * dist * s + Math.cos(a) * dist * f;
-    if (v.kind !== 'boat' && checkStaticCollision(ex, ez, 0.45, p.y, p.y + 1.7)) continue;
-    const gy = world.getGroundHeight(ex, ez);
-    return new V(ex, v.kind === 'boat' ? Math.max(gy, WATER_Y - 1.1) : gy, ez);
+    if (checkStaticCollision(ex, ez, 0.45, p.y, p.y + 1.7)) continue;
+    const gy = world.getGroundHeight(ex, ez, p.y);
+    const pos = new V(ex, gy, ez);
+    // When parked on a rooftop, prefer an exit spot that stays on the roof instead of stepping off the edge
+    if (Math.abs(gy - p.y) < 1.2 && gy > WATER_Y + 0.1) return pos;
+    if (!fallback && gy > WATER_Y + 0.1) fallback = pos;
   }
-  return new V(p.x, p.y + 1.8, p.z);
+  return fallback || new V(p.x, p.y + 0.25, p.z);
 }
 
 function ejectAIDriver(v, fromPos = null, closeDoorAfter = false) {
@@ -807,7 +1203,7 @@ function ejectAIDriver(v, fromPos = null, closeDoorAfter = false) {
     target: fleeTarget,
     wait: 0,
     dead: 0,
-    isFemale: false,
+    isFemale: !!driver.isFemale,
     fleeT: 4.5,
     bail: {
       t: 0,
@@ -825,15 +1221,25 @@ function toggleVehicle() {
   if (vehAnim) return; // ignore double-press mid get-in / get-out animation
   if (driving) {
     const v = driving;
-    if (v.kind !== 'boat' && v.kind !== 'plane' && Math.abs(v.speed) > 9) return;
-    if (v.kind === 'plane' && v.root.position.y > world.getGroundHeight(v.root.position.x, v.root.position.z) + 2) return;
+    if (v.kind !== 'boat' && v.kind !== 'plane' && v.kind !== 'heli' && Math.abs(v.speed) > 9) return;
+    const groundAt = world.getGroundHeight(v.root.position.x, v.root.position.z, v.root.position.y);
+    if ((v.kind === 'plane' || v.kind === 'heli') && v.root.position.y > groundAt + 2.6) {
+      showToast('Land near ground or a building roof before exiting!', 1.8);
+      return;
+    }
+    if (v.kind === 'heli') {
+      v.root.position.y = groundAt;
+      v.vy = 0; v.pitch = 0; v.roll = 0; v.speed = 0;
+      v.root.rotation.set(0, v.root.rotation.y, 0);
+    }
     const exitTo = findSafeExitPos(v);
-    const hasDoors = !!v.driverDoor;
+    const hasDoors = v.kind !== 'boat' && !!v.driverDoor;
     if (hasDoors) {
       v.openDriver = true;
       play('car_door');
     }
-    if (v.kind !== 'train') v.speed *= 0.2;
+    if (v.kind === 'boat') v.speed = 0;
+    else if (v.kind !== 'train') v.speed *= 0.2;
     player.root.visible = true;
     gun.visible = false;
     setAnim(player, 'Idle');
@@ -852,7 +1258,8 @@ function toggleVehicle() {
     const hadDriver = !!v.aiDriver;
     v.ai = null; // hijacked!
     vel.set(0, 0, 0);
-    const hasDoors = !!v.driverDoor;
+    const onThisBoatDeck = v.kind === 'boat' && getBoatDeckAt(player.root.position.x, player.root.position.z, player.root.position.y)?.boat === v;
+    const hasDoors = v.kind !== 'boat' && !!v.driverDoor;
     if (hasDoors) {
       v.openDriver = true;
       play('car_door');
@@ -862,21 +1269,21 @@ function toggleVehicle() {
       ejectAIDriver(v, player.root.position, false);
     }
     const side = Math.sign(v.seatLat || 1) || 1;
-    const standPos = getDoorStandPos(v, side);
+    const standPos = onThisBoatDeck ? player.root.position.clone() : getDoorStandPos(v, side);
     player.root.visible = v.kind !== 'train' && v.kind !== 'plane' && v.half < 8;
     gun.visible = false;
     setAnim(player, 'Walk');
     vehAnim = {
       mode: 'enter',
-      phase: hasDoors ? 'to-door' : 'to-seat',
+      phase: hasDoors && !onThisBoatDeck ? 'to-door' : 'to-seat',
       v,
       t: 0,
-      dur: hadDriver ? 0.48 : (hasDoors ? 0.32 : 0.38),
+      dur: hadDriver ? 0.48 : (hasDoors && !onThisBoatDeck ? 0.32 : 0.38),
       fromPos: player.root.position.clone(),
       doorPos: standPos,
       toPos: getSeatWorldPos(v),
     };
-    if (!v.stolen && v.kind === 'car') {
+    if (hadDriver && !v.stolen && v.kind === 'car') {
       v.stolen = true;
       speak('driver_stolen');
     }
@@ -913,6 +1320,7 @@ function updateVehicleAnim(dt) {
       player.mixer?.update(dt);
       if (k >= 1) {
         driving = v;
+        v.vy = 0;
         yaw = v.root.rotation.y;
         pitch = 0;
         player.root.visible = v.kind !== 'train' && v.kind !== 'plane' && v.half < 8;
@@ -926,7 +1334,7 @@ function updateVehicleAnim(dt) {
       }
     }
   } else {
-    // Exiting: step smoothly out through the open door to the ground
+    // Exiting: step smoothly out through the open door to the ground or rooftop
     const k = Math.min(1, a.t / a.dur);
     const ease = k * k * (3 - 2 * k);
     player.root.position.lerpVectors(a.fromPos, a.toPos, ease);
@@ -935,11 +1343,14 @@ function updateVehicleAnim(dt) {
     player.mixer?.update(dt);
     if (k >= 1) {
       driving = null;
+      player.vy = 0;
+      vel.set(0, 0, 0);
+      player.root.position.y = Math.max(a.toPos.y, getSurfaceHeight(player.root.position.x, player.root.position.z, a.toPos.y + 0.5));
       yaw = v.root.rotation.y;
       player.root.visible = gun.visible = true;
       setAnim(player, 'Idle');
       updateEngineAudio(null);
-      if (v.driverDoor) {
+      if (v.driverDoor && v.kind !== 'boat') {
         v.doorCloseT = a.doorCloseDelay || 0.35;
       }
       vehAnim = null;
@@ -1054,52 +1465,144 @@ function moveEntity(o, dx, dz, r, yPos) {
   if (!checkCollision(p.x, p.z + dz, r, null, yPos)) p.z += dz;
 }
 
-/* Player Update (Walk, Run, Jump, Swim, Shoot, Prop Bump) */
+function findClimbTarget(p, ux, uz) {
+  const insideRoom = world.interiors?.some(rm => p.x >= rm.minX && p.x <= rm.maxX && p.z >= rm.minZ && p.z <= rm.maxZ);
+  if (insideRoom) return null;
+  const blockedAhead = inWater || !!checkCollision(p.x + ux * 0.65, p.z + uz * 0.65, 0.48, null, p.y);
+  if (!blockedAhead) return null;
+  for (const dist of [0.65, 1.0, 1.4, 1.85]) {
+    const tx = p.x + ux * dist;
+    const tz = p.z + uz * dist;
+    if (world.interiors?.some(rm => tx >= rm.minX && tx <= rm.maxX && tz >= rm.minZ && tz <= rm.maxZ)) continue;
+    let topY = getSurfaceHeight(tx, tz, p.y + 3.35);
+    // Allow vaulting over standalone low barriers (containers, piers, low walls/fences) — never tall house/building wall colliders
+    for (const b of world.staticColliders) {
+      if (b.isPier || b.isRailing || /tree|lamp|sign/.test(b.sound || '') || b.hx <= 0.30 || b.hz <= 0.30) continue;
+      if (b.maxY >= p.y + 0.40 && b.maxY <= p.y + 2.85 && pointHitsOBB(tx, tz, 0.25, b) && b.maxY > topY) {
+        topY = b.maxY;
+      }
+    }
+    if (topY < p.y + 0.40 || topY > p.y + 3.35) continue;
+    // Reject spots underneath a taller building roof or inside hollow house shells
+    const openSkyCheck = world.getGroundHeight(tx, tz, p.y + 36);
+    if (openSkyCheck > topY + 0.45) continue;
+    if (checkCollision(tx, tz, 0.38, null, topY + 0.08)) continue;
+    return new V(tx, topY, tz);
+  }
+  return null;
+}
+
+/* Player Update (Walk, Run, Jump, Climb, Swim, Shoot, Prop Bump) */
 let inWater = false;
 function updatePlayer(dt) {
+  const r = player.root, p = r.position;
+  if (player.climb) {
+    const c = player.climb;
+    c.t += dt;
+    const k = Math.min(1, c.t / c.dur);
+    const liftK = Math.min(1, k / 0.55);
+    const pullK = Math.max(0, (k - 0.32) / 0.68);
+    p.x = THREE.MathUtils.lerp(c.from.x, c.to.x, pullK);
+    p.z = THREE.MathUtils.lerp(c.from.z, c.to.z, pullK);
+    p.y = k < 0.55 ? THREE.MathUtils.lerp(c.from.y, c.midY, liftK * (2 - liftK)) : THREE.MathUtils.lerp(c.midY, c.to.y, (k - 0.55) / 0.45);
+    const cdx = c.to.x - c.from.x, cdz = c.to.z - c.from.z;
+    if (cdx * cdx + cdz * cdz > 0.001) r.rotation.y = turnTo(r.rotation.y, Math.atan2(cdx, cdz), dt * 16);
+    setAnim(player, player.acts.Climb ? 'Climb' : 'Run');
+    player.mixer?.update(dt * 1.35);
+    r.updateMatrixWorld(true);
+    gun.visible = false;
+    if (k >= 1) {
+      p.copy(c.to);
+      player.vy = 0;
+      vel.set(0, 0, 0);
+      player.climb = null;
+    }
+    return;
+  }
+
   const f = axis2('KeyW', 'ArrowUp', 'KeyS', 'ArrowDown'), s = axis2('KeyD', 'ArrowRight', 'KeyA', 'ArrowLeft'), run = keys.ShiftLeft || keys.ShiftRight;
   const want = new V(Math.sin(yaw) * f - Math.cos(yaw) * s, 0, Math.cos(yaw) * f + Math.sin(yaw) * s);
-  const r = player.root, p = r.position;
-  const ground = world.getGroundHeight(p.x, p.z);
+  const boatUnder = getBoatDeckAt(p.x, p.z, p.y);
+  const surfGround = Math.max(world.getGroundHeight(p.x, p.z, p.y), boatUnder ? boatUnder.y : -999);
+  const ground = surfGround;
   inWater = ground <= WATER_Y - 0.15 && p.y <= WATER_Y + 0.15;
 
   if (want.lengthSq()) want.normalize().multiplyScalar(inWater ? (run ? 4.8 : 2.8) : (run ? 7.5 : 3.5));
   vel.lerp(want, Math.min(1, dt * 10));
-  moveEntity(r, vel.x * dt, vel.z * dt, 0.45, p.y);
 
-  // Knock small dynamic props if sprinting into them
-  const pSpeed = Math.hypot(vel.x, vel.z);
-  if (pSpeed > 2.5) {
-    for (const dp of world.dynProps) {
-      if (dp.hitCool > 0 || Math.abs(dp.pos.y - p.y - 0.6) > 1.5) continue;
-      const dx = dp.pos.x - p.x, dz = dp.pos.z - p.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist < dp.radius + 0.55 && dist > 0.001) {
-        dp.vel.x += (dx / dist) * pSpeed * 0.85;
-        dp.vel.z += (dz / dist) * pSpeed * 0.85;
-        dp.vel.y += 1.4;
-        dp.angVel.set((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6);
-        dp.hitCool = 0.25;
-        play(dp.sound, 0.45, dp.pos);
-      }
+  // Keep player on deck without clipping into high cabin bulkheads, while allowing <=0.55m step-ups
+  let moveY = p.y;
+  const stepX = vel.x * dt, stepZ = vel.z * dt;
+  const blockedAtFeet = checkCollision(p.x + stepX, p.z + stepZ, 0.45, null, p.y);
+  if (blockedAtFeet && !checkCollision(p.x + stepX, p.z + stepZ, 0.45, null, p.y + 0.55)) {
+    const stepSurf = getSurfaceHeight(p.x + stepX, p.z + stepZ, p.y + 0.6);
+    if (stepSurf <= p.y + 0.55) moveY = p.y + 0.55;
+  }
+  const prevX = p.x, prevZ = p.z;
+  moveEntity(r, stepX, stepZ, 0.45, moveY);
+  if (boatUnder && p.y <= boatUnder.y + 0.25) {
+    const nextBoat = getBoatDeckAt(p.x, p.z, p.y);
+    if (nextBoat && nextBoat.y > p.y + 0.85) { p.x = prevX; p.z = prevZ; }
+  }
+
+  // Climb onto reachable buildings, ledges, containers, piers, or boats when pressing Space
+  if (keys.Space) {
+    const hasMove = want.lengthSq() > 0.01;
+    const ux = hasMove ? want.x / want.length() : Math.sin(r.rotation.y);
+    const uz = hasMove ? want.z / want.length() : Math.cos(r.rotation.y);
+    const ct = findClimbTarget(p, ux, uz);
+    if (ct) {
+      player.climb = { t: 0, dur: Math.min(0.68, 0.36 + (ct.y - p.y) * 0.09), from: p.clone(), to: ct, midY: ct.y + 0.32 };
+      player.vy = 0;
+      vel.set(0, 0, 0);
+      setAnim(player, player.acts.Climb ? 'Climb' : 'Run', true);
+      play('jump', 0.45);
+      return;
     }
   }
 
-  if (inWater) {
-    const swimSurface = WATER_Y - 1.05 + Math.sin(performance.now() * 0.003) * 0.04;
+  // Knock small dynamic props ONLY when driving a vehicle (not on foot!)
+  const pSpeed = Math.hypot(vel.x, vel.z);
+  // Play male/female voice ONLY when the player actually disturbs / bumps into an NPC
+  for (const n of npcs) {
+    if (n.dead || n.bail) continue;
+    const dist = n.root.position.distanceTo(p);
+    if (dist < 1.05 && pSpeed > 1.8 && (!n.voiceCool || n.voiceCool <= 0)) {
+      n.voiceCool = 4.5;
+      n.wait = 1.6;
+      const dx = p.x - n.root.position.x, dz = p.z - n.root.position.z;
+      n.root.rotation.y = Math.atan2(dx, dz);
+      speak(n.isFemale ? (pSpeed > 4.5 ? 'female_hit' : 'female_angry') : (pSpeed > 4.5 ? 'male_hit' : 'male_angry'));
+      break;
+    }
+  }
+
+    if (inWater) {
+    const swimOffset = pSpeed > 0.25 ? -0.58 : -0.92;
+    const swimSurface = WATER_Y + swimOffset + Math.sin(performance.now() * 0.003) * 0.04;
     if (keys.Space) {
-      // Hop onto nearby dock/quay if close
+      // Hop onto nearby dock/quay/boat if close
       player.vy = 5.0;
     } else {
       player.vy = (swimSurface - p.y) * 6;
     }
     p.y += player.vy * dt;
+    if (pSpeed > 0.5 && Math.random() < dt * 8) {
+      spawnParticle(new V(p.x, WATER_Y + 0.04, p.z), 0xdff5ff, 0.16, 1.2, 0.55, 1.2);
+    }
   } else {
-    const onGround = p.y <= ground + 0.06;
+    const onGround = p.y <= ground + 0.12;
     if (keys.Space && onGround) { player.vy = 6.0; play('jump', 0.4); }
     player.vy -= 16 * dt;
     p.y += player.vy * dt;
-    if (p.y <= ground) { p.y = ground; player.vy = 0; }
+    if (p.y <= ground) {
+      if (player.vy < -13) damagePlayer(Math.round((-player.vy - 12) * 5));
+      p.y = ground;
+      player.vy = 0;
+    } else if (boatUnder && p.y <= ground + 0.14 && player.vy <= 0 && !keys.Space) {
+      p.y = ground;
+      player.vy = 0;
+    }
   }
 
   const shooting = keys.Mouse || keys.ControlLeft || keys.ControlRight;
@@ -1107,12 +1610,16 @@ function updatePlayer(dt) {
   else if (pSpeed > 0.25) r.rotation.y = turnTo(r.rotation.y, Math.atan2(vel.x, vel.z), dt * 12);
   else if (!freeCam) r.rotation.y = turnTo(r.rotation.y, yaw, dt * 8);
 
-  setAnim(player, pSpeed > 4.5 ? 'Run' : pSpeed > 0.3 ? 'Walk' : 'Idle');
+  if (inWater) {
+    setAnim(player, pSpeed > 0.25 ? (player.acts.Swim ? 'Swim' : 'Run') : (player.acts.SwimIdle ? 'SwimIdle' : 'Idle'));
+  } else {
+    setAnim(player, pSpeed > 4.5 ? 'Run' : pSpeed > 0.3 ? 'Walk' : 'Idle');
+  }
   if (pSpeed > 0.5 && !inWater && p.y <= ground + 0.06 && (stepT -= dt) <= 0) {
     play('footstep', 0.35);
     stepT = pSpeed > 4.5 ? 0.3 : 0.48;
   }
-  player.mixer?.update(dt);
+  player.mixer?.update(inWater && pSpeed > 0.25 ? dt * (run ? 1.45 : 1.05) : dt);
   if (shooting && cool <= 0 && !inWater) shoot();
 
   r.updateMatrixWorld(true);
@@ -1148,7 +1655,7 @@ function shoot() {
   }
   for (const v of vehicles) {
     if (v.dead > 0) continue;
-    const i = ray.intersectObject(v.root, true).find(i => i.object !== v.marker);
+    const i = ray.intersectObject(v.root, true)[0];
     if (i) test(i.point, v.kind === 'boat' ? 'hit_wood' : 'hit_car', null, v);
   }
   for (const n of npcs) {
@@ -1163,7 +1670,18 @@ function shoot() {
   if (!point) return;
 
   play(sound, 0.7, point);
-  if (victim) knockNPC(victim, o, 5);
+  if (victim) {
+    knockNPC(victim, o, 5);
+  } else {
+    // Gunshots near NPCs make them panic & cry out!
+    for (const n of npcs) {
+      if (!n.dead && !n.bail && n.root.position.distanceTo(player.root.position) < 16) {
+        n.fleeT = 4.5;
+        speak(n.isFemale ? 'female_rob' : 'male_rob');
+        break;
+      }
+    }
+  }
   if (hitProp) {
     hitProp.vel.addScaledVector(dir, 9);
     hitProp.vel.y += 3.2;
@@ -1178,7 +1696,7 @@ function shoot() {
       ejectAIDriver(hitVeh, o, true);
       speak('driver_crash');
     }
-    if (hitVeh.hp <= 0) triggerExplosion(hitVeh);
+    if (hitVeh.hp <= 0) triggerExplosion(hitVeh, true);
   }
 
   const m = new THREE.Mesh(new THREE.SphereGeometry(0.08, 5, 4), new THREE.MeshBasicMaterial({ color: victim ? 0xaa1111 : 0xffcc55 }));
@@ -1187,33 +1705,104 @@ function shoot() {
   impacts.push({ m, t: 1.2 });
 }
 
-/* Dynamic Knockable Street Props Physics */
+const _upVec = new V(), _tipAxis = new V(), _tipQ = new THREE.Quaternion();
+function propEffHalfH(dp) {
+  _upVec.set(0, 1, 0).applyQuaternion(dp.mesh.quaternion);
+  const upDot = Math.abs(_upVec.y);
+  return upDot * dp.halfH + (1 - upDot) * (dp.flatHalfH ?? dp.halfH * 0.3);
+}
+
+/* Dynamic Knockable Street Props Physics (Orientation-Aware Gravity, Flat Ground Resting, Bounce, Prop-to-Prop Chain Hits) */
 function updateDynProps(dt) {
-  for (const dp of world.dynProps) {
+  const props = world.dynProps;
+  for (let i = 0; i < props.length; i++) {
+    const dp = props[i];
     if (dp.hitCool > 0) dp.hitCool -= dt;
     const speedSq = dp.vel.lengthSq();
-    const gy = world.getGroundHeight(dp.pos.x, dp.pos.z) + dp.halfH;
-    const onFloor = dp.pos.y <= gy + 0.04;
-    if (speedSq < 0.002 && onFloor && dp.angVel.lengthSq() < 0.01) continue;
+    const effH = propEffHalfH(dp);
+    const upDot = Math.abs(_upVec.y);
+    const gy = world.getGroundHeight(dp.pos.x, dp.pos.z) + effH;
+    const onFloor = dp.pos.y <= gy + 0.05;
+    const needsTip = upDot > 0.06 && upDot < 0.96 && dp.halfH > (dp.flatHalfH ?? 0.3) * 1.6;
+    if (speedSq < 0.002 && onFloor && dp.angVel.lengthSq() < 0.01 && !needsTip) continue;
 
-    dp.vel.y -= 18 * dt;
+    // Realistic gravity & air drag
+    dp.vel.y -= 24 * dt;
+    dp.vel.x *= Math.exp(-0.25 * dt);
+    dp.vel.z *= Math.exp(-0.25 * dt);
     dp.pos.addScaledVector(dp.vel, dt);
-    dp.mesh.rotation.x += dp.angVel.x * dt;
-    dp.mesh.rotation.y += dp.angVel.y * dt;
-    dp.mesh.rotation.z += dp.angVel.z * dt;
+    if (dp.angVel.lengthSq() > 0.0001) {
+      const angSpeed = dp.angVel.length();
+      _tipAxis.copy(dp.angVel).multiplyScalar(1 / angSpeed);
+      _tipQ.setFromAxisAngle(_tipAxis, angSpeed * dt);
+      dp.mesh.quaternion.premultiply(_tipQ).normalize();
+    }
 
-    const nextGy = world.getGroundHeight(dp.pos.x, dp.pos.z) + dp.halfH;
+    // Tipped tall poles/lamps naturally fall flat onto the ground instead of hovering diagonally
+    if (needsTip && (dp.vel.y <= 0.5 || onFloor)) {
+      _upVec.set(0, 1, 0).applyQuaternion(dp.mesh.quaternion);
+      _tipAxis.set(-_upVec.z, 0, _upVec.x);
+      if (_tipAxis.lengthSq() < 1e-4) _tipAxis.set(1, 0, 0);
+      _tipAxis.normalize();
+      const sign = _upVec.y >= 0 ? -1 : 1;
+      const tipStep = Math.min(Math.abs(_upVec.y) * 0.9, dt * 4.8);
+      _tipQ.setFromAxisAngle(_tipAxis, sign * tipStep);
+      dp.mesh.quaternion.premultiply(_tipQ).normalize();
+    }
+
+    // Prop-to-prop chain collision so flying barrels/bollards knock nearby props!
+    if (speedSq > 2.25) {
+      for (let j = 0; j < props.length; j++) {
+        if (i === j) continue;
+        const op = props[j];
+        if (op.hitCool > 0) continue;
+        const dx = op.pos.x - dp.pos.x, dz = op.pos.z - dp.pos.z, dy = op.pos.y - dp.pos.y;
+        const minR = dp.radius + op.radius;
+        const d2 = dx * dx + dz * dz + dy * dy;
+        if (d2 < minR * minR && d2 > 0.0001) {
+          const d = Math.sqrt(d2), nx = dx / d, nz = dz / d;
+          const mRatio = dp.mass / (dp.mass + op.mass);
+          op.vel.x += dp.vel.x * 0.7 * mRatio + nx * 1.8;
+          op.vel.z += dp.vel.z * 0.7 * mRatio + nz * 1.8;
+          op.vel.y += 1.6;
+          op.angVel.set(nz * 5, (Math.random() - 0.5) * 3, -nx * 5);
+          op.hitCool = 0.25;
+          dp.vel.x *= 0.65; dp.vel.z *= 0.65;
+          play(op.sound, 0.4, op.pos);
+        }
+      }
+    }
+
+    const nextEffH = propEffHalfH(dp);
+    const groundRaw = world.getGroundHeight(dp.pos.x, dp.pos.z);
+    const nextGy = groundRaw + nextEffH;
+    // Splash/sink into river or ocean
+    if (groundRaw < WATER_Y + 0.05 && dp.pos.y <= WATER_Y + 0.1) {
+      spawnParticle(new V(dp.pos.x, WATER_Y + 0.05, dp.pos.z), 0xdff5ff, 0.32, 2.2, 0.6, 2.2);
+      dp.vel.y *= 0.2;
+      dp.vel.x *= 0.5;
+      dp.vel.z *= 0.5;
+      if (dp.pos.y < WATER_Y - 3.5) {
+        dp.pos.copy(dp.homePos);
+        dp.mesh.quaternion.copy(dp.homeQuat);
+        dp.vel.set(0, 0, 0);
+        dp.angVel.set(0, 0, 0);
+      }
+      continue;
+    }
+
     if (dp.pos.y <= nextGy) {
       dp.pos.y = nextGy;
       if (dp.vel.y < -2.2) {
         dp.vel.y *= -0.35;
-        play(dp.sound, Math.min(0.6, Math.abs(dp.vel.y) * 0.07), dp.pos);
+        play(dp.sound, Math.min(0.65, Math.abs(dp.vel.y) * 0.08), dp.pos);
+        spawnParticle(dp.pos, 0xcabca4, 0.14, 1.0, 0.3, 1.8);
       } else {
         dp.vel.y = 0;
       }
-      dp.vel.x *= Math.exp(-5 * dt);
-      dp.vel.z *= Math.exp(-5 * dt);
-      dp.angVel.multiplyScalar(Math.exp(-5 * dt));
+      dp.vel.x *= Math.exp(-6.5 * dt);
+      dp.vel.z *= Math.exp(-6.5 * dt);
+      dp.angVel.multiplyScalar(Math.exp(-8.5 * dt));
     }
     if (dp.pos.y < WATER_Y - 12) {
       dp.pos.copy(dp.homePos);
@@ -1230,7 +1819,7 @@ function collideVehicleWithProps(v, vx, vz) {
   if (speed < 0.8) return;
   const p = v.root.position;
   for (const dp of world.dynProps) {
-    if (dp.hitCool > 0 || Math.abs(dp.pos.y - p.y - 0.8) > 2.4) continue;
+    if (dp.hitCool > 0 || Math.abs((dp.pos.y - propEffHalfH(dp)) - p.y) > 2.0) continue;
     const dx = dp.pos.x - p.x, dz = dp.pos.z - p.z;
     const reach = v.half + dp.radius;
     if (dx * dx + dz * dz > reach * reach) continue;
@@ -1240,13 +1829,20 @@ function collideVehicleWithProps(v, vx, vz) {
       if (dist < v.w + dp.radius) {
         const nx = dist > 0.01 ? cx / dist : Math.sin(v.root.rotation.y);
         const nz = dist > 0.01 ? cz / dist : Math.cos(v.root.rotation.y);
-        const impulse = Math.max(4, speed * 1.25);
-        dp.vel.x += nx * impulse + vx * 0.4;
-        dp.vel.z += nz * impulse + vz * 0.4;
-        dp.vel.y += 2.6 + Math.min(5, speed * 0.28);
-        dp.angVel.set((Math.random() - 0.5) * 9, (Math.random() - 0.5) * 9, (Math.random() - 0.5) * 9);
-        dp.hitCool = 0.25;
+        const impulse = Math.max(4, speed * 1.15);
+        dp.vel.x += nx * impulse + vx * 0.35;
+        dp.vel.z += nz * impulse + vz * 0.35;
+        dp.vel.y += 1.8 + Math.min(4, speed * 0.2);
+        // Tip over cleanly in the direction of impact (around perpendicular horizontal axis)
+        dp.angVel.set(nz * Math.min(8, 3.5 + speed * 0.3), (Math.random() - 0.5) * 2, -nx * Math.min(8, 3.5 + speed * 0.3));
+        dp.hitCool = 0.35;
         play(dp.sound, Math.min(0.85, 0.25 + speed * 0.04), dp.pos);
+        // Glass/spark burst when smashing traffic lights, street lamps, or signs!
+        if (/lamp|traffic-light|signal|sign|phone|vending/.test(dp.name)) {
+          for (let s = 0; s < 5; s++) {
+            spawnParticle(dp.pos.clone().add(new V(0, dp.halfH * 0.6, 0)), s % 2 ? 0xffe066 : 0xffffff, 0.12, 2 + Math.random() * 3, 0.45, 4);
+          }
+        }
         break;
       }
     }
@@ -1274,12 +1870,25 @@ function resolveVehicleImpact(A, B, speedA) {
       B.hp -= impactForce * 1.4;
       A.hp -= impactForce * 0.6;
       spawnParticle(B.root.position.clone().add(new V(0, 1, 0)), 0xffcc44, 0.16, 2.5, 0.4, 4);
-      if (B.hp <= 0) triggerExplosion(B);
-      if (A.hp <= 0 && A.kind === 'car') triggerExplosion(A);
+      if (B.hp <= 0) triggerExplosion(B, A === driving);
+      if (A.hp <= 0 && A.kind === 'car') triggerExplosion(A, A === driving);
     }
-    if (B.ai) speak('driver_crash');
+    if (B.ai && A === driving) speak('driver_crash');
   }
 }
+
+/* Bus Stops & Train Stations for NPC pickup / drop-off */
+const BUS_STOPS = [
+  { name: 'Downtown Bus Stop', x: 16, z: -8 },
+  { name: 'North Blvd Stop', x: -12, z: -88 },
+  { name: 'East Ave Stop', x: 36, z: 16 },
+  { name: 'Harbour Quay Stop', x: -60, z: 18 },
+];
+
+const TRAIN_STATIONS = [
+  { name: 'Central Station', x: 6, z: -104, platZ: -109 },
+  { name: 'Desert Rail Halt', x: -248, z: -8, platX: -242 },
+];
 
 /* AI Road Waypoints — clean closed loops on actual paved roads (zero dead ends or building clips) */
 const AI_ROUTE = [
@@ -1289,19 +1898,45 @@ const AI_ROUTE = [
   [-138, -8], [-60, -8], [-60, 112], [-12, 112], [-12, -8],
 ];
 
-function aiLaneTarget(idx) {
-  const cur = AI_ROUTE[idx];
-  const prev = AI_ROUTE[(idx - 1 + AI_ROUTE.length) % AI_ROUTE.length];
-  const next = AI_ROUTE[(idx + 1) % AI_ROUTE.length];
-  let dx = next[0] - cur[0], dz = next[1] - cur[1];
+const BUS_ROUTE = [
+  [16, -8], [36, -8], [36, 16], [36, 40], [92, 40], [92, -88],
+  [-12, -88], [-60, -88], [-60, 18], [-60, -8], [-12, -8],
+];
+
+const AMER_PATROL_ROUTE = [
+  [-168, -80], [-168, 72], [-232, 72], [-232, -80],
+];
+
+const OUTER_CITY_ROUTE = [
+  [-12, -88], [92, -88], [196, -88], [196, 40], [196, 112], [76, 112], [-12, 112], [-12, -8],
+];
+
+const RARE_PATROL_ROUTE = [
+  [196, -88], [196, 112], [-60, 112], [-60, -8], [-168, -8], [-168, 80], [-232, 80], [-232, -88], [-168, -88], [-168, -8], [-60, -8], [-60, -88], [92, -88],
+];
+
+function getRouteFor(v) {
+  if (v.ai.isBus) return BUS_ROUTE;
+  if (v.ai.route === 'amer') return AMER_PATROL_ROUTE;
+  if (v.ai.route === 'outer') return OUTER_CITY_ROUTE;
+  if (v.ai.route === 'rare') return RARE_PATROL_ROUTE;
+  return AI_ROUTE;
+}
+
+/* Compute exact right-hand lane point on the INCOMING segment (prev -> cur) so cars never cut corners */
+function aiLaneTarget(idx, route) {
+  const cur = route[idx % route.length];
+  const prev = route[(idx - 1 + route.length) % route.length];
+  const next = route[(idx + 1) % route.length];
+  let dx = cur[0] - prev[0], dz = cur[1] - prev[1];
   const dl = Math.hypot(dx, dz) || 1;
   dx /= dl; dz /= dl;
-  // Right-hand lane offset perpendicular to travel direction (+1.85m right side of center line)
+  // Right-hand lane offset (+2.0m right of center line)
   const rx = -dz, rz = dx;
-  const px = cur[0] - prev[0], pz = cur[1] - prev[1];
-  const pl = Math.hypot(px, pz) || 1;
-  const turnDot = (px / pl) * dx + (pz / pl) * dz;
-  const lane = 1.85;
+  let ndx = next[0] - cur[0], ndz = next[1] - cur[1];
+  const nl = Math.hypot(ndx, ndz) || 1;
+  const turnDot = dx * (ndx / nl) + dz * (ndz / nl);
+  const lane = 2.0;
   return { x: cur[0] + rx * lane, z: cur[1] + rz * lane, sharp: turnDot < 0.7 };
 }
 
@@ -1327,9 +1962,18 @@ function updateVehicles(dt, now) {
     }
     for (const d of v.doors) {
       const shouldOpen = v.open || (v.openDriver && d === v.driverDoor);
-      d.pivot.rotation.y = THREE.MathUtils.lerp(d.pivot.rotation.y, shouldOpen ? d.angle : 0, Math.min(1, dt * 7));
+      if (d.node) {
+        d.node.position.z = THREE.MathUtils.lerp(d.node.position.z, d.baseZ + (shouldOpen ? d.slideZ : 0), Math.min(1, dt * 8));
+      } else {
+        d.pivot.rotation.y = THREE.MathUtils.lerp(d.pivot.rotation.y, shouldOpen ? d.angle : 0, Math.min(1, dt * 7));
+      }
     }
-    v.marker.visible = v !== driving && !v.ai;
+    if (v.kind === 'heli') {
+      const targetRpm = v === driving ? 18 : 0;
+      v.rotorSpeed = THREE.MathUtils.lerp(v.rotorSpeed || 0, targetRpm, Math.min(1, dt * (v === driving ? 2.2 : 0.9)));
+      if (v.rotorMain) v.rotorMain.rotation.y += v.rotorSpeed * dt;
+      if (v.rotorTail) v.rotorTail.rotation.x += v.rotorSpeed * 3.0 * dt;
+    }
     if (v.aiDriver) v.aiDriver.root.visible = v !== driving;
 
     // Damage smoke when HP < 45
@@ -1379,51 +2023,131 @@ function updateVehicles(dt, now) {
       }
     }
 
-    // Ambient AI traffic cars (right-hand lane, safe following distance, pedestrian yield, corner slowdown)
+    // Flashing police lightbar while patrolling
+    if (v.lightbar) {
+      const on = !!v.ai && v !== driving;
+      const flip = Math.sin(now * 10 + v.phase) > 0;
+      v.lightbar.redL.visible = on && flip;
+      v.lightbar.blueL.visible = on && !flip;
+    }
+
+    // Ambient AI traffic cars (right-hand lane, traffic-light & intersection yield, bumper-to-bumper spacing, bus stops)
     if (v.ai && v !== driving) {
+      if (!cfg.traffic) { v.root.visible = false; continue; }
+      v.root.visible = true;
       if (v.aiDriver?.mixer) v.aiDriver.mixer.update(dt);
-      const tgt = aiLaneTarget(v.ai.idx);
+      const route = getRouteFor(v);
+      let busStopped = false;
+
+      if (v.stopCool > 0) v.stopCool -= dt;
+      if (v.ai.isBus && v.stopT > 0) {
+        v.stopT -= dt;
+        v.open = true;
+        busStopped = true;
+        if (v.stopT <= 0) {
+          v.open = false;
+          v.stopCool = 12;
+          const drop = v.passengers > 0 && Math.random() < 0.6;
+          if (drop) {
+            v.passengers = Math.max(0, v.passengers - 1);
+            const near = npcs.find(n => !n.dead && !n.bail && n.root.position.distanceTo(v.root.position) > 45);
+            if (near) {
+              const side = Math.sign(v.seatLat || 1) || 1;
+              const out = getDoorStandPos(v, side);
+              near.root.position.copy(out);
+              near.home.copy(out);
+              near.target = new V(out.x + (Math.random() - 0.5) * 10, 0, out.z + (Math.random() - 0.5) * 10);
+            }
+          } else {
+            v.passengers = Math.min(8, (v.passengers || 0) + 1);
+          }
+        }
+      } else if (v.ai.isBus && !v.stopCool) {
+        const stop = BUS_STOPS.find(bs => Math.hypot(bs.x - v.root.position.x, bs.z - v.root.position.z) < 4.5);
+        if (stop) {
+          v.stopT = 3.0;
+          v.open = true;
+          busStopped = true;
+          play('car_door', 0.45, v.root.position);
+        }
+      }
+
+      const tgt = aiLaneTarget(v.ai.idx, route);
       const dx = tgt.x - v.root.position.x, dz = tgt.z - v.root.position.z;
       const dist = Math.hypot(dx, dz);
-      if (dist < 4.2) v.ai.idx = (v.ai.idx + 1) % AI_ROUTE.length;
+      if (dist < 4.0) v.ai.idx = (v.ai.idx + 1) % route.length;
       const wantYaw = Math.atan2(dx, dz);
       const yawErr = Math.abs(Math.atan2(Math.sin(wantYaw - v.root.rotation.y), Math.cos(wantYaw - v.root.rotation.y)));
-      v.root.rotation.y = turnTo(v.root.rotation.y, wantYaw, dt * 3.8);
+      if (!busStopped) v.root.rotation.y = turnTo(v.root.rotation.y, wantYaw, dt * 4.2);
       const fx = Math.sin(v.root.rotation.y), fz = Math.cos(v.root.rotation.y);
 
       // Slow down for corners or sharp upcoming turns
-      let targetSpeed = v.ai.speed * (tgt.sharp && dist < 10 ? 0.55 : yawErr > 0.35 ? 0.5 : 1.0);
+      let targetSpeed = busStopped ? 0 : v.ai.speed * (tgt.sharp && dist < 11 ? 0.48 : yawErr > 0.35 ? 0.45 : 1.0);
 
-      // Traffic rule lookahead: yield to player, pedestrians, and vehicles in front in the same lane
-      const lookMax = v.half + 9.5;
-      const checkAhead = (ox, oz, minClear) => {
+      // Downtown Crossroads (-12, -8) traffic signal cycle (18s period: 0..9s E-W green, 9..18s N-S green)
+      const ewGreen = (now % 18) < 9;
+      const distCrossX = -12 - v.root.position.x, distCrossZ = -8 - v.root.position.z;
+      const alongCross = distCrossX * fx + distCrossZ * fz;
+      const perpCross = Math.abs(-distCrossX * fz + distCrossZ * fx);
+      if (alongCross > 5.5 && alongCross < 13.5 && perpCross < 4.2) {
+        const headingEW = Math.abs(fx) > Math.abs(fz);
+        if ((headingEW && !ewGreen) || (!headingEW && ewGreen)) targetSpeed = 0;
+      }
+
+      // True BUMPER-TO-BUMPER forward radar (prevents nose-to-tail pileups!)
+      const checkGap = (ox, oz, otherHalf, halfLaneW) => {
         const ax = ox - v.root.position.x, az = oz - v.root.position.z;
         const along = ax * fx + az * fz;
         const across = Math.abs(-ax * fz + az * fx);
-        return along > 0.4 && along < lookMax && across < minClear ? along : Infinity;
+        if (along <= 0 || across >= halfLaneW) return Infinity;
+        return along - v.half - otherHalf;
       };
-      let closest = checkAhead(player.root.position.x, player.root.position.z, v.w + 1.4);
+      let minGap = Infinity;
+      let blockedByPlayer = false;
+      const pGap = checkGap(player.root.position.x, player.root.position.z, 0.5, v.w + 1.2);
+      if (pGap < minGap) { minGap = pGap; blockedByPlayer = pGap < 4.0; }
       for (const n of npcs) {
         if (n.dead) continue;
-        closest = Math.min(closest, checkAhead(n.root.position.x, n.root.position.z, v.w + 1.1));
+        minGap = Math.min(minGap, checkGap(n.root.position.x, n.root.position.z, 0.45, v.w + 1.0));
       }
       for (const ov of vehicles) {
         if (ov === v || ov.dead > 0 || ov.kind === 'boat' || ov.kind === 'plane') continue;
-        closest = Math.min(closest, checkAhead(ov.root.position.x, ov.root.position.z, v.w + ov.w + 0.6));
+        // Ignore vehicles traveling in the opposite direction on the other side of the road!
+        const sameHeading = (fx * Math.sin(ov.root.rotation.y) + fz * Math.cos(ov.root.rotation.y)) > -0.35;
+        const g = checkGap(ov.root.position.x, ov.root.position.z, ov.half, sameHeading ? (v.w + ov.w + 0.7) : (v.w + ov.w * 0.5));
+        minGap = Math.min(minGap, g);
       }
       for (const tr of trains) {
-        closest = Math.min(closest, checkAhead(tr.root.position.x, tr.root.position.z, tr.w + 3.0));
+        for (const car of tr.cars) {
+          minGap = Math.min(minGap, checkGap(car.root.position.x, car.root.position.z, 3.0, v.w + tr.w + 1.2));
+        }
       }
-      if (closest < v.half + 4.8) targetSpeed = 0;
-      else if (closest < lookMax) targetSpeed *= Math.max(0.15, (closest - (v.half + 4.8)) / 4.7);
 
-      const nx = v.root.position.x + fx * v.speed * dt;
-      const nz = v.root.position.z + fz * v.speed * dt;
-      const hit = blockedVehicle(v, nx, nz, v.root.rotation.y);
-      if (!hit) {
-        v.speed = THREE.MathUtils.lerp(v.speed, targetSpeed, Math.min(1, dt * (targetSpeed < v.speed ? 6.0 : 2.8)));
-        const nextX = v.root.position.x + fx * v.speed * dt;
-        const nextZ = v.root.position.z + fz * v.speed * dt;
+      if (v.speed > 5 && !driving && pGap < 1.0 && Math.abs(player.root.position.y - v.root.position.y) < 1.8) {
+        damagePlayer(Math.round(v.speed * 1.4));
+      }
+      if (minGap < 2.6) targetSpeed = 0;
+      else if (minGap < 9.5) targetSpeed *= (minGap - 2.6) / 6.9;
+
+      // Honk gently if player intentionally blocks road; never shout random driver_crash voices unless actually hit
+      if (targetSpeed === 0 && !busStopped) {
+        v.waitJamT = (v.waitJamT || 0) + dt;
+        if (blockedByPlayer && v.waitJamT > 1.6 && (!v.hornSpam || v.hornSpam <= 0)) {
+          v.hornSpam = 6.0;
+          play('horn', 0.3, v.root.position);
+        }
+      } else {
+        v.waitJamT = 0;
+      }
+      if (v.hornSpam > 0) v.hornSpam -= dt;
+
+      v.speed = THREE.MathUtils.lerp(v.speed, targetSpeed, Math.min(1, dt * (targetSpeed < v.speed ? 7.5 : 3.0)));
+      const nextX = v.root.position.x + fx * v.speed * dt;
+      const nextZ = v.root.position.z + fz * v.speed * dt;
+      const hit = blockedVehicle(v, nextX, nextZ, v.root.rotation.y);
+      if (hit && !hit.root) v.stuckT = (v.stuckT || 0) + dt;
+      else v.stuckT = 0;
+      if (!hit || ((v.waitJamT > 3.2 || v.stuckT > 2.2) && !hit.root)) {
         const gy = world.getGroundHeight(nextX, nextZ);
         const fAhead = world.getGroundHeight(nextX + fx * 1.4, nextZ + fz * 1.4);
         const fBehind = world.getGroundHeight(nextX - fx * 1.4, nextZ - fz * 1.4);
@@ -1431,7 +2155,7 @@ function updateVehicles(dt, now) {
         v.root.rotation.x = THREE.MathUtils.lerp(v.root.rotation.x, -Math.atan2(fAhead - fBehind, 2.8), Math.min(1, dt * 10));
         collideVehicleWithProps(v, fx * v.speed, fz * v.speed);
       } else {
-        v.speed = THREE.MathUtils.lerp(v.speed, 0, Math.min(1, dt * 8));
+        v.speed = THREE.MathUtils.lerp(v.speed, 0, Math.min(1, dt * 10));
       }
     }
 
@@ -1444,7 +2168,7 @@ function updateVehicles(dt, now) {
       if (okWater && !blockedVehicle(v, nx, nz, na)) {
         v.root.position.x = nx;
         v.root.position.z = nz;
-        if (v.kind !== 'boat') v.root.position.y = world.getGroundHeight(nx, nz);
+        if (v.kind !== 'boat') v.root.position.y = world.getGroundHeight(nx, nz, v.root.position.y);
         v.root.rotation.y = na;
         collideVehicleWithProps(v, v.kvx, v.kvz);
       } else {
@@ -1461,9 +2185,9 @@ function updateVehicles(dt, now) {
   updateEngineAudio(v);
 
   const gas = axis2('KeyW', 'ArrowUp', 'KeyS', 'ArrowDown'), steer = axis2('KeyA', 'ArrowLeft', 'KeyD', 'ArrowRight'), brake = keys.Space;
-  if (gas) v.speed += gas * (gas * v.speed < 0 ? 22 : (v.kind === 'plane' ? 14 : 11)) * dt;
-  v.speed *= Math.exp(-(brake && v.kind !== 'plane' ? 2.6 : gas ? 0.14 : 0.75) * dt);
-  v.speed = THREE.MathUtils.clamp(v.speed, v.kind === 'boat' ? -6 : -8, v.max * (keys.ShiftLeft ? 1.25 : 1));
+  if (gas) v.speed += gas * (gas * v.speed < 0 ? 22 : (v.kind === 'plane' || v.kind === 'heli' ? 14 : 11)) * dt;
+  v.speed *= Math.exp(-(brake && v.kind !== 'plane' && v.kind !== 'heli' ? 2.6 : gas ? 0.14 : 0.75) * dt);
+  v.speed = THREE.MathUtils.clamp(v.speed, v.kind === 'boat' ? -6 : v.kind === 'heli' ? -14 : -8, v.max * (keys.ShiftLeft ? 1.25 : 1));
 
   // Visual steering wheel, front fork/knuckle, and bicycle cranks
   v.steerAngle = THREE.MathUtils.lerp(v.steerAngle || 0, steer * 0.45, Math.min(1, dt * 10));
@@ -1474,6 +2198,50 @@ function updateVehicles(dt, now) {
   }
 
   const r = v.root;
+  if (v.kind === 'heli') {
+    const ground = world.getGroundHeight(r.position.x, r.position.z, r.position.y);
+    const lift = (keys.Space ? 1 : (keys.KeyQ || keys.KeyZ) ? -1 : 0);
+    const airborne = r.position.y > ground + 0.08 || lift > 0;
+    const turnRate = steer * 1.5;
+    const a = r.rotation.y + turnRate * dt;
+    if (airborne) {
+      const boost = keys.ShiftLeft || keys.ShiftRight ? 1.35 : 1;
+      // Fast responsive liftoff from ground or rooftop, smooth hover, and reliable re-takeoff after landing
+      const wantVy = lift > 0 ? 12 * boost : lift < 0 ? -10 * boost : 0;
+      v.vy = lift > 0 && r.position.y <= ground + 0.45
+        ? Math.max(v.vy || 0, 7.5)
+        : THREE.MathUtils.lerp(v.vy || 0, wantVy, Math.min(1, dt * 5.0));
+      v.pitch = THREE.MathUtils.lerp(v.pitch, THREE.MathUtils.clamp(gas * 0.24, -0.25, 0.25), Math.min(1, dt * 5));
+      v.roll = THREE.MathUtils.lerp(v.roll, -steer * 0.28, Math.min(1, dt * 5));
+      const nx = r.position.x + Math.sin(a) * v.speed * dt;
+      const nz = r.position.z + Math.cos(a) * v.speed * dt;
+      const ny = r.position.y + v.vy * dt;
+      if (ny < ground + 1.4 && blockedVehicle(v, nx, nz, a)) {
+        if (!blockedVehicle(v, nx, r.position.z, a)) r.position.x = nx;
+        else if (!blockedVehicle(v, r.position.x, nz, a)) r.position.z = nz;
+        else v.speed *= -0.15;
+      } else {
+        r.position.x = nx;
+        r.position.z = nz;
+      }
+      const nextGround = world.getGroundHeight(r.position.x, r.position.z, Math.max(r.position.y, ny));
+      r.position.y = Math.max(nextGround, Math.min(120, ny));
+      if (r.position.y <= nextGround + 0.05 && lift <= 0) {
+        r.position.y = nextGround;
+        v.vy = 0; v.pitch = 0; v.roll = 0; v.speed *= Math.exp(-6 * dt);
+      }
+      r.rotation.set(v.pitch, a, v.roll);
+      yaw += turnRate * dt;
+    } else {
+      v.vy = 0; v.pitch = 0; v.roll = 0; v.speed *= 0.85;
+      r.position.y = ground;
+      r.rotation.set(0, a, 0);
+      yaw += turnRate * dt;
+    }
+    seatPlayerIn(v, false, dt);
+    return;
+  }
+
   if (v.kind === 'plane') {
     for (const pr of v.props) pr.rotation.z += dt * (4 + Math.abs(v.speed) * 1.4);
     const ground = world.getGroundHeight(r.position.x, r.position.z);
@@ -1504,12 +2272,23 @@ function updateVehicles(dt, now) {
     const a = r.rotation.y + turn;
     const nx = r.position.x + Math.sin(a) * v.speed * dt;
     const nz = r.position.z + Math.cos(a) * v.speed * dt;
-    const hitLand = circles(v, nx, nz, a).some(c => world.getLandHeight(c[0], c[1]) > WATER_Y + 0.14);
-    const hitObj = blockedVehicle(v, nx, nz, a);
-    if (hitLand || hitObj) {
-      if (hitObj && hitObj.root) resolveVehicleImpact(v, hitObj, v.speed);
-      else if (Math.abs(v.speed) > 2.5) play('hit_wood', 0.6, r.position);
-      v.speed *= -0.3;
+    const boatHits = (bx, bz) =>
+      circles(v, bx, bz, a).some(c => world.getLandHeight(c[0], c[1]) > WATER_Y + 0.14) ||
+      blockedVehicle(v, bx, bz, a);
+    const hitFull = boatHits(nx, nz);
+    if (hitFull) {
+      // Allow smooth sliding along quay/pontoon edges instead of locking up!
+      if (!boatHits(nx, r.position.z)) {
+        r.position.x = nx; r.rotation.y = a; yaw += turn;
+      } else if (!boatHits(r.position.x, nz)) {
+        r.position.z = nz; r.rotation.y = a; yaw += turn;
+      } else {
+        if (hitFull.root) resolveVehicleImpact(v, hitFull, v.speed);
+        else if (Math.abs(v.speed) > 2.5) play('hit_wood', 0.6, r.position);
+        v.speed *= -0.3;
+        r.rotation.y = a;
+        yaw += turn;
+      }
     } else {
       r.position.x = nx;
       r.position.z = nz;
@@ -1571,7 +2350,6 @@ function updateVehicles(dt, now) {
 function updateTrains(dt) {
   const sp = world.trackSpline;
   for (const tr of trains) {
-    tr.marker.visible = tr !== driving;
     // Smooth autonomous schedule with brief station stops near Central (6, -104) and Desert (-248, -8)
     const curPos = sp.sample(tr.s);
     if (tr.hornCool > 0) tr.hornCool -= dt;
@@ -1582,12 +2360,32 @@ function updateTrains(dt) {
       tr.speed *= Math.exp(-(brake ? 2.5 : gas ? 0.08 : 0.35) * dt);
       tr.speed = THREE.MathUtils.clamp(tr.speed, -10, tr.max * (keys.ShiftLeft ? 1.25 : 1));
     } else {
-      const atStation = (Math.abs(curPos.x - 6) < 3 && Math.abs(curPos.z - (-104)) < 3) || (Math.abs(curPos.x - (-248)) < 3 && Math.abs(curPos.z - (-8)) < 3);
+      const st = TRAIN_STATIONS.find(s => Math.hypot(curPos.x - s.x, curPos.z - s.z) < 4.0);
+      if (tr.stopCool > 0) tr.stopCool -= dt;
       if (tr.waitT > 0) {
         tr.waitT -= dt;
         tr.speed = THREE.MathUtils.lerp(tr.speed, 0, Math.min(1, dt * 6));
+        tr.open = true;
+        if (tr.waitT <= 0) {
+          tr.open = false;
+          tr.stopCool = 14;
+          tr.passengers = Math.max(0, Math.min(16, (tr.passengers ?? 4) + (Math.random() < 0.5 ? 2 : -1)));
+        }
       } else {
-        if (atStation && Math.abs(tr.speed) > 3 && Math.random() < 0.03) tr.waitT = 2.5;
+        if (st && !tr.stopCool && Math.abs(tr.speed) > 2) {
+          tr.waitT = 4.0;
+          tr.open = true;
+          play('horn', 0.3, tr.root.position);
+          // Drop off a passenger onto the platform
+          const drop = npcs.find(n => !n.dead && !n.bail && n.root.position.distanceTo(tr.root.position) > 65);
+          if (drop) {
+            const px = st.platX ?? st.x;
+            const pz = st.platZ ?? st.z;
+            drop.root.position.set(px, world.getGroundHeight(px, pz), pz);
+            drop.home.copy(drop.root.position);
+            drop.target = null;
+          }
+        }
         tr.speed = THREE.MathUtils.lerp(tr.speed, tr.cruise, Math.min(1, dt * 2.5));
       }
       // Subtle horn at level crossings when near player
@@ -1625,20 +2423,49 @@ function updateTrains(dt) {
             const nx = dist > 0.01 ? dx / dist : 1, nz = dist > 0.01 ? dz / dist : 0;
             vel.set(nx * 14 + vx * 0.5, 0, nz * 14 + vz * 0.5);
             player.vy = 5;
-            play('hit_person', 0.6);
+            damagePlayer(28);
             break;
           }
         }
       }
       for (const v of vehicles) {
-        if (v.dead > 0 || v.kind === 'boat') continue;
-        if (v.root.position.distanceTo(tr.root.position) < tr.half + v.w + 0.5) {
-          resolveVehicleImpact(tr, v, Math.max(12, Math.abs(tr.speed) * 1.4));
+        if (v.trainHitCool > 0) v.trainHitCool -= dt;
+        if (v.dead > 0 || v.kind === 'boat' || v.trainHitCool > 0) continue;
+        if (Math.abs(v.root.position.y - tr.root.position.y) > 3.5) continue;
+        // Check ACTUAL per-car proximity (NOT giant 45m tr.half bubble!)
+        let touched = false;
+        for (const car of tr.cars) {
+          const cp = car.root.position;
+          const dx = v.root.position.x - cp.x, dz = v.root.position.z - cp.z;
+          const hitDist = tr.w + v.w + 0.35;
+          if (dx * dx + dz * dz < hitDist * hitDist) {
+            touched = true;
+            // Gentle safe bump clear of the rails with cooldown so the car doesn't explode in one crossing!
+            const d = Math.hypot(dx, dz) || 1;
+            const nx = dx / d, nz = dz / d;
+            v.kvx += nx * Math.max(6, Math.abs(tr.speed) * 0.8);
+            v.kvz += nz * Math.max(6, Math.abs(tr.speed) * 0.8);
+            v.root.position.x += nx * 0.8;
+            v.root.position.z += nz * 0.8;
+            v.trainHitCool = 0.9;
+            if (!v.exploded) {
+              v.hp = Math.max(v === driving ? 20 : 0, v.hp - 12);
+              spawnParticle(v.root.position.clone().add(new V(0, 1, 0)), 0xffcc44, 0.16, 2.5, 0.4, 4);
+              play('hit_car', 0.8, v.root.position);
+              if (v !== driving && v.hp <= 0) triggerExplosion(v);
+            }
+            break;
+          }
         }
+        if (touched) continue;
       }
       for (const n of npcs) {
-        if (!n.dead && n.root.position.distanceTo(tr.root.position) < tr.half + 0.8) {
-          knockNPC(n, tr.root.position, Math.max(10, Math.abs(tr.speed)));
+        if (n.dead) continue;
+        for (const car of tr.cars) {
+          if (n.root.position.distanceTo(car.root.position) < tr.w + 2.5) {
+            knockNPC(n, car.root.position, Math.max(10, Math.abs(tr.speed)), driving === tr);
+            break;
+          }
         }
       }
     }
@@ -1648,6 +2475,7 @@ function updateTrains(dt) {
 /* NPCs Update */
 function updateNPCs(dt) {
   for (const n of npcs) {
+    if (n.voiceCool > 0) n.voiceCool -= dt;
     const r = n.root, p = r.position;
     if (n.dead) {
       if (Math.abs(n.kvx) > 0.05 || Math.abs(n.kvz) > 0.05 || n.vy !== 0) {
@@ -1682,8 +2510,15 @@ function updateNPCs(dt) {
     r.visible = true;
     const fleeing = n.fleeT > 0;
     if (fleeing) n.fleeT -= dt;
+    if (n.guard) {
+      // Guard officers stand alert at their post and scan the area
+      setAnim(n, 'Idle');
+      r.rotation.y = n.guardYaw + Math.sin(performance.now() * 0.0009 + n.home.x) * 0.45;
+      n.mixer?.update(dt);
+      continue;
+    }
     if (n.wait > 0 && !fleeing) { n.wait -= dt; setAnim(n, 'Idle'); }
-    else if (!n.target) n.target = new V(n.home.x + (Math.random() - 0.5) * 20, 0, n.home.z + (Math.random() - 0.5) * 20);
+    else if (!n.target) n.target = new V(n.home.x + (Math.random() - 0.5) * n.patrolRadius, 0, n.home.z + (Math.random() - 0.5) * n.patrolRadius);
     else {
       const moveSpd = fleeing ? 4.2 : 1.4;
       const dx = n.target.x - p.x, dz = n.target.z - p.z, d = Math.hypot(dx, dz);
@@ -1727,7 +2562,7 @@ function updateCamera(dt) {
     if (h) d = Math.min(d, Math.max(0.8, head.distanceTo(h) - 0.35));
   }
   camPos.multiplyScalar(d).add(head);
-  const floorY = v && (v.kind === 'boat' || v.kind === 'plane') ? WATER_Y + 0.4 : Math.max(WATER_Y + 0.3, world.getGroundHeight(camPos.x, camPos.z) + 0.35);
+  const floorY = v && (v.kind === 'boat' || v.kind === 'plane' || v.kind === 'heli') ? WATER_Y + 0.4 : Math.max(WATER_Y + 0.3, world.getGroundHeight(camPos.x, camPos.z, p.y) + 0.35);
   camPos.y = Math.max(camPos.y, floorY);
   camera.position.lerp(camPos, Math.min(1, dt * (d < dist ? 20 : 12)));
   camera.rotation.set(-(pitch + camKick), yaw + Math.PI, 0, 'YXZ');
@@ -1741,9 +2576,9 @@ function drawMinimap(p) {
   const w = 196, h = 140;
   mmCtx.fillStyle = '#153a54';
   mmCtx.fillRect(0, 0, w, h);
-  // Map transform: world x in [-280..170] (450m), z in [-150..195] (345m)
-  const mx = wx => ((wx + 280) / 450) * w;
-  const mz = wz => ((wz + 150) / 345) * h;
+  // Map transform: world x in [-265..235] (500m), z in [-145..175] (320m)
+  const mx = wx => ((wx + 265) / 500) * w;
+  const mz = wz => ((wz + 145) / 320) * h;
 
   // Map 2 Americana Desert
   mmCtx.fillStyle = '#c89b69';
@@ -1771,6 +2606,15 @@ function drawMinimap(p) {
   mmCtx.moveTo(mx(-232), mz(-88)); mmCtx.lineTo(mx(-168), mz(-88)); // Desert North Loop
   mmCtx.moveTo(mx(-232), mz(80)); mmCtx.lineTo(mx(-168), mz(80));   // Desert South Loop
   mmCtx.moveTo(mx(-232), mz(-88)); mmCtx.lineTo(mx(-232), mz(80));  // Desert West Perimeter
+  // New East Outer Boulevard Loop, South Boulevard & Neighborhood Streets near houses
+  mmCtx.moveTo(mx(92), mz(-88)); mmCtx.lineTo(mx(196), mz(-88));
+  mmCtx.moveTo(mx(196), mz(-88)); mmCtx.lineTo(mx(196), mz(112));
+  mmCtx.moveTo(mx(-12), mz(112)); mmCtx.lineTo(mx(196), mz(112));
+  mmCtx.moveTo(mx(92), mz(40)); mmCtx.lineTo(mx(196), mz(40));
+  mmCtx.moveTo(mx(-60), mz(24)); mmCtx.lineTo(mx(-12), mz(24));
+  mmCtx.moveTo(mx(-36), mz(24)); mmCtx.lineTo(mx(-36), mz(72));
+  mmCtx.moveTo(mx(-60), mz(72)); mmCtx.lineTo(mx(92), mz(72));
+  mmCtx.moveTo(mx(-232), mz(48)); mmCtx.lineTo(mx(-156), mz(48));
   mmCtx.stroke();
 
   // Road Arch Bridge highlight
@@ -1788,13 +2632,19 @@ function drawMinimap(p) {
   // Boats (cyan), Cars (gold), Trains (green)
   for (const v of vehicles) {
     if (v.dead > 0) continue;
-    mmCtx.fillStyle = v.kind === 'boat' ? '#33e0ff' : v.kind === 'plane' ? '#ff6633' : '#ffd21f';
+    mmCtx.fillStyle = v.kind === 'boat' ? '#33e0ff' : (v.kind === 'plane' || v.kind === 'heli') ? '#ff6633' : '#ffd21f';
     mmCtx.fillRect(mx(v.root.position.x) - 1.5, mz(v.root.position.z) - 1.5, 3, 3);
   }
   for (const tr of trains) {
     mmCtx.fillStyle = '#44ff66';
     mmCtx.fillRect(mx(tr.root.position.x) - 2.5, mz(tr.root.position.z) - 2.5, 5, 5);
   }
+
+  // Hospital (red H) & Police Station (blue P) markers
+  mmCtx.fillStyle = '#dd2222';
+  mmCtx.fillRect(mx(30) - 3.5, mz(130) - 3.5, 7, 7);
+  mmCtx.fillStyle = '#2277ff';
+  mmCtx.fillRect(mx(76) - 3.5, mz(130) - 3.5, 7, 7);
 
   // Player dot
   mmCtx.fillStyle = '#ff2244';
@@ -1811,20 +2661,28 @@ const clock = new THREE.Clock();
 let fps = 60, hudT = 0;
 function loop() {
   requestAnimationFrame(loop);
-  const dt = Math.min(clock.getDelta(), 0.08);
+  const dt = menuOpen ? 0 : Math.min(clock.getDelta(), 0.08);
+  if (menuOpen) clock.getDelta();
   const now = clock.elapsedTime;
   cool -= dt; voiceCool -= dt;
+  if (player?.invulnT > 0) player.invulnT -= dt;
+  if (dmgFlashT > 0 && (dmgFlashT -= dt) <= 0) { const df = $('dmgFlash'); if (df) df.style.opacity = '0'; }
+  if (toastT > 0 && (toastT -= dt) <= 0) { const ts = $('toast'); if (ts) ts.style.opacity = '0'; }
+  if (subT > 0 && (subT -= dt) <= 0) { const el = $('sub'); if (el) el.style.opacity = '0'; }
   gunKick = Math.max(0, gunKick - dt * 8);
   camKick = Math.max(0, camKick - dt * 0.25);
 
-  for (const a of world.animatedProps) a.update(now, dt);
-  if (vehAnim) updateVehicleAnim(dt);
-  else if (!driving) updatePlayer(dt);
-  updateVehicles(dt, now);
-  updateTrains(dt);
-  updateDynProps(dt);
-  updateNPCs(dt);
-  updateCamera(dt);
+  if (!menuOpen) {
+    for (const a of world.animatedProps) a.update(now, dt);
+    updateHospitalHeart(dt, now);
+    if (vehAnim) updateVehicleAnim(dt);
+    else if (!driving) updatePlayer(dt);
+    updateVehicles(dt, now);
+    updateTrains(dt);
+    updateDynProps(dt);
+    updateNPCs(dt);
+  }
+  updateCamera(Math.max(dt, 0.016));
 
   flash.visible = gunKick > 0.6;
   for (let i = impacts.length; i--;) {
@@ -1850,10 +2708,10 @@ function loop() {
     const [nearVeh, d] = nearest();
     const p = player.root.position;
     const modeText = driving
-      ? (driving.kind === 'boat' ? 'Sailing Boat' : driving.kind === 'train' ? `Driving ${driving.label}` : driving.kind === 'plane' ? 'Piloting Airliner' : 'Driving')
+      ? (driving.kind === 'boat' ? 'Sailing Boat' : driving.kind === 'train' ? `Driving ${driving.label}` : driving.kind === 'plane' ? 'Piloting Airliner' : driving.kind === 'heli' ? 'Piloting Helicopter' : 'Driving')
       : inWater ? 'Swimming'
       : (keys.Mouse || keys.ControlLeft || cool > 0) ? 'Aiming'
-      : d <= 7.5 ? `On Foot (F: ${nearVeh.kind === 'boat' ? 'Board Boat' : nearVeh.kind === 'train' ? 'Board Train' : nearVeh.kind === 'plane' ? 'Board Plane' : 'Enter'})`
+      : d <= 7.5 ? `On Foot (F: ${nearVeh.kind === 'boat' ? 'Board Boat' : nearVeh.kind === 'train' ? 'Board Train' : nearVeh.kind === 'plane' ? 'Board Plane' : nearVeh.kind === 'heli' ? 'Board Helicopter' : 'Enter'})`
       : 'On Foot';
     $('mode').textContent = modeText;
     const insideRoom = world.interiors?.find(rm => p.x >= rm.minX && p.x <= rm.maxX && p.z >= rm.minZ && p.z <= rm.maxZ);
@@ -1867,80 +2725,157 @@ function loop() {
 
 /* Boot */
 const CARS = [
-  // Map 1 City — Parked Vehicles in designated PARKING AREAS (never blocking active roads!)
-  ['police-patrol-car-1ad7b3-default/police-patrol-car-1ad7b3.glb', 0x2244aa, 12, 36, Math.PI, 32],
+  // Handful of Parked Vehicles in designated PARKING AREAS (never blocking active roads!)
   ['small-hatchback-car-7e8ab3-default/small-hatchback-car-7e8ab3.glb', 0x22aa66, 17, 36, Math.PI, 24],
-  ['trabant-601-style-east-04721c-default/trabant-601-style-east-04721c.glb', 0xd8c98a, 22, 36, Math.PI, 18],
-  ['cairo-white-microbus-d1fd4f-default/cairo-white-microbus-d1fd4f.glb', 0xeeeeee, 27, 36, Math.PI, 22, { seatLat: 0.36, seatOffset: 0.7, seatHeight: 0.20 }],
-  ['berlin-ivory-taxi-8b5577-default/berlin-ivory-taxi-8b5577.glb', 0xe8d9a0, 14, -60, 0, 28],
-  ['box-delivery-truck-4b4d0a-default/box-delivery-truck-4b4d0a.glb', 0xcccccc, 48, -22, 0, 20, { mass: 3.5, seatLat: 0.45, seatOffset: 2.0, seatHeight: 0.62 }],
-  ['paris-city-bus-c59063-default/paris-city-bus-c59063.glb', 0x2a8f6a, 4, -14.5, Math.PI / 2, 18, { mass: 4.5, seatLat: 0.55, seatOffset: 4.8, seatHeight: 0.72 }],
-
-  // Active AI Traffic Vehicles — spawned cleanly IN their right-hand lane facing travel direction!
-  ['saloon-car-06e7d9-default/saloon-car-06e7d9.glb', 0xaa2222, 12, -6.15, Math.PI / 2, 28, { ai: { idx: 2, speed: 10.5 } }],
-  ['berlin-ivory-taxi-8b5577-default/berlin-ivory-taxi-8b5577.glb', 0xe8d9a0, -40, -9.85, -Math.PI / 2, 29, { ai: { idx: 10, speed: 11.5 } }],
-  ['touring-motorcycle-3b1ad3-default/touring-motorcycle-3b1ad3.glb', 0x333333, -13.85, -34, 0, 34, { mass: 0.4, seatLat: 0, seatOffset: -0.36, seatHeight: 0.30, seatAnim: 'MotoRide', ai: { idx: 1, speed: 12 } }],
-  ['shared-dockless-bicycle-57e1d1-default/shared-dockless-bicycle-57e1d1.glb', 0x33aa55, 60, 41.85, Math.PI / 2, 10, { mass: 0.25, seatLat: 0, seatOffset: -0.33, seatHeight: 0.14, seatAnim: 'BikeRide', ai: { idx: 4, speed: 7 } }],
-  ['saloon-car-06e7d9-default/saloon-car-06e7d9.glb', 0x3355aa, 18, -89.85, -Math.PI / 2, 28, { ai: { idx: 7, speed: 10 } }],
-
-  // Map 2 Americana Desert Vehicles — Parked cleanly in Diner/Motel/Gas parking lots!
-  ['kit-roadside-americana-50d40c/patrol-cruiser.glb', 0x222222, -166.15, 6, 0, 34, { ai: { idx: 12, speed: 11 } }],
+  ['berlin-ivory-taxi-8b5577-default/berlin-ivory-taxi-8b5577.glb', 0xe8d9a0, 142, -62, 0, 28],
   ['kit-roadside-americana-50d40c/pickup-truck.glb', 0x3ca0a0, -182, 12, -Math.PI / 2, 26, { seatLat: 0.35, seatOffset: 0.30, seatHeight: 0.22 }],
-  ['kit-roadside-americana-50d40c/tow-truck.glb', 0xc94038, -176, 18, Math.PI / 2, 22, { mass: 2.5, seatLat: 0.38, seatOffset: 1.35, seatHeight: 0.35 }],
-  ['kit-roadside-americana-50d40c/semi-tractor.glb', 0xb83333, -178, -26, 0, 22, { mass: 4.5, seatLat: 0.45, seatOffset: 0.95, seatHeight: 0.92 }],
   ['kit-roadside-americana-50d40c/touring-motorcycle.glb', 0x444444, -146, -18, 0, 34, { mass: 0.4, seatLat: 0, seatOffset: -0.36, seatHeight: 0.30, seatAnim: 'MotoRide' }],
 
-  // Floating & Drivable Boats in Water (WATER_Y = -1.2)
+  // Everyday NPC-Driven Civilian Traffic across ALL vehicle types (well separated in right-hand lanes!)
+  ['saloon-car-06e7d9-default/saloon-car-06e7d9.glb', 0xaa2222, 34.0, 14, 0, 28, { ai: { idx: 3, speed: 10.5 } }],
+  ['saloon-car-06e7d9-default/saloon-car-06e7d9.glb', 0x3355aa, 40, -90.0, -Math.PI / 2, 28, { ai: { idx: 6, speed: 10 } }],
+  ['small-hatchback-car-7e8ab3-default/small-hatchback-car-7e8ab3.glb', 0x22aa66, 198.0, -30, 0, 24, { ai: { idx: 3, speed: 10.5, route: 'outer' } }],
+  ['trabant-601-style-east-04721c-default/trabant-601-style-east-04721c.glb', 0xd8c98a, 120, 110.0, -Math.PI / 2, 18, { ai: { idx: 5, speed: 9.5, route: 'outer' } }],
+  ['cairo-white-microbus-d1fd4f-default/cairo-white-microbus-d1fd4f.glb', 0xeeeeee, 140, -86.0, Math.PI / 2, 22, { seatLat: 0.36, seatOffset: 0.7, seatHeight: 0.20, ai: { idx: 2, speed: 10, route: 'outer' } }],
+  ['box-delivery-truck-4b4d0a-default/box-delivery-truck-4b4d0a.glb', 0xcccccc, 90.0, 0, 0, 20, { mass: 3.5, seatLat: 0.45, seatOffset: 2.0, seatHeight: 0.62, ai: { idx: 4, speed: 9 } }],
+  ['berlin-ivory-taxi-8b5577-default/berlin-ivory-taxi-8b5577.glb', 0xe8d9a0, -40, -10.0, -Math.PI / 2, 29, { ai: { idx: 10, speed: 11.5 } }],
+  ['touring-motorcycle-3b1ad3-default/touring-motorcycle-3b1ad3.glb', 0x333333, 94.0, -50, Math.PI, 34, { mass: 0.4, seatLat: 0, seatOffset: -0.36, seatHeight: 0.30, seatAnim: 'MotoRide', ai: { idx: 5, speed: 12 } }],
+  ['shared-dockless-bicycle-57e1d1-default/shared-dockless-bicycle-57e1d1.glb', 0x33aa55, -62.0, 48, 0, 10, { mass: 0.25, seatLat: 0, seatOffset: -0.33, seatHeight: 0.14, seatAnim: 'BikeRide', ai: { idx: 16, speed: 7 } }],
+
+  // Americana Desert NPC Traffic
+  ['kit-roadside-americana-50d40c/pickup-truck.glb', 0x3ca0a0, -170.0, 26, 0, 26, { seatLat: 0.35, seatOffset: 0.30, seatHeight: 0.22, ai: { idx: 1, speed: 11, route: 'amer' } }],
+  ['kit-roadside-americana-50d40c/tow-truck.glb', 0xc94038, -230.0, 20, Math.PI, 22, { mass: 2.5, seatLat: 0.38, seatOffset: 1.35, seatHeight: 0.35, ai: { idx: 3, speed: 9.5, route: 'amer' } }],
+  ['kit-roadside-americana-50d40c/semi-tractor.glb', 0xb83333, -195, -90.0, -Math.PI / 2, 22, { mass: 4.5, seatLat: 0.45, seatOffset: 0.95, seatHeight: 0.92, ai: { idx: 0, speed: 9, route: 'amer' } }],
+
+  // Rare Police Car & Rare City Bus (1 each, patrolling wide outer routes!)
+  ['police-patrol-car-1ad7b3-default/police-patrol-car-1ad7b3.glb', 0x2244aa, 198.0, 60, 0, 32, { ai: { idx: 1, speed: 11, isPolice: true, route: 'rare' } }],
+  ['paris-city-bus-c59063-default/paris-city-bus-c59063.glb', 0x2a8f6a, 54, 42.0, Math.PI / 2, 18, { mass: 4.5, seatLat: 0.55, seatOffset: 4.8, seatHeight: 0.72, ai: { idx: 4, speed: 8.5, isBus: true } }],
+
+  // Floating & Drivable Boats in Water (WATER_Y = -1.2) — moored cleanly alongside pontoons in open water!
   // Small cruisers inside Harbour (can sail underneath all 3 river bridges!)
-  ['motor-cruiser-79b1a7-default/motor-cruiser-79b1a7.glb', 0xffffff, -76, 18, Math.PI, 20, { kind: 'boat', mass: 3.5, seatLat: -0.35, seatOffset: 0.2, seatHeight: 0.65 }],
-  ['kit-generic-world-city-and-8242ad/motor-cruiser.glb', 0xaa3333, -76, 36, Math.PI, 22, { kind: 'boat', mass: 3.5, seatLat: -0.35, seatOffset: 0.2, seatHeight: 0.65 }],
+  ['motor-cruiser-79b1a7-default/motor-cruiser-79b1a7.glb', 0xffffff, -70.5, 13.8, Math.PI / 2, 20, { kind: 'boat', mass: 3.5, seatLat: -0.35, seatOffset: 0.2, seatHeight: 0.65 }],
+  ['kit-generic-world-city-and-8242ad/motor-cruiser.glb', 0xaa3333, -70.5, 31.8, Math.PI / 2, 22, { kind: 'boat', mass: 3.5, seatLat: -0.35, seatOffset: 0.2, seatHeight: 0.65 }],
   // Big Boats OUTSIDE the bridges in the open ocean (boardable from Outer Ferry Pier, Key 7)
-  ['kit-generic-world-city-and-8242ad/tug-boat.glb', 0x36383b, -91, 112, -Math.PI / 2, 16, { kind: 'boat', mass: 10, seatOffset: 1.5, seatHeight: 2.8 }],
-  ['kit-generic-world-city-and-8242ad/car-ferry.glb', 0x47729b, -87, 152, 0, 15, { kind: 'boat', mass: 18, seatOffset: 10, seatHeight: 8.0 }],
+  ['kit-generic-world-city-and-8242ad/tug-boat.glb', 0x36383b, -88, 126, Math.PI, 16, { kind: 'boat', mass: 10, seatOffset: 1.5, seatHeight: 2.8 }],
+  ['kit-generic-world-city-and-8242ad/car-ferry.glb', 0x47729b, -88, 170, 0, 15, { kind: 'boat', mass: 18, seatOffset: 10, seatHeight: 8.0 }],
   ['kit-generic-world-city-and-8242ad/tug-boat.glb', 0x883322, -100, -132, -Math.PI / 2, 16, { kind: 'boat', mass: 10, seatOffset: 1.5, seatHeight: 2.8 }],
 
-  // Airport Airliner (Flyable!)
+  // Airport Airliner & Charter Helicopter on dedicated H Helipad (Flyable!)
   ['four-engined-propeller-airliner-deb00a-default/four-engined-propeller-airliner-deb00a.glb', 0xeeeeee, 132, 40, Math.PI, 48, { kind: 'plane', mass: 12, seatOffset: 10, seatHeight: 2.5 }],
+  ['helicopter-9d1986/helicopter-9d1986.glb', 0x497aa2, 126, -24, -Math.PI / 2, 30, { kind: 'heli', mass: 6, seatLat: 0.32, seatOffset: 1.25, seatHeight: 0.55 }],
 ];
 
 const PEOPLE = [
-  'man-walking', 'office-worker-in-a-light-suit', 'woman-with-shopping-bag',
-  'elderly-woman-with-an-umbrella', 'older-person-with-stick',
+  { file: 'man-walking-base-default/man-walking-base.glb', isFemale: false },
+  { file: 'office-worker-in-a-light-suit-base-default/office-worker-in-a-light-suit-base.glb', isFemale: false },
+  { file: 'woman-with-shopping-bag-base-default/woman-with-shopping-bag-base.glb', isFemale: true },
+  { file: 'elderly-woman-with-an-umbrella-base-default/elderly-woman-with-an-umbrella-base.glb', isFemale: true },
+  { file: 'older-person-with-stick-base-default/older-person-with-stick-base.glb', isFemale: false },
+  { file: 'singapore-uncle-with-takeaway-kopi-base/singapore-uncle-with-takeaway-kopi-base.glb', isFemale: false },
 ];
 
 async function start() {
   const fetchJson = p => fetch(p).then(r => (r.ok ? r.json() : null)).catch(() => null);
-  const [dClip, rClip, builtWorld, playerGltf, metroGltf, ...carResults] = await Promise.all([
+  const [dClip, rClip, builtWorld, playerGltf, metroGltf, officerMainGltf, officerPatrolGltf, ...carResults] = await Promise.all([
     fetchJson('main/assets/anim-driving.json'),
     fetchJson('main/assets/anim-ride.json'),
     buildWorld({ scene, load, prep }),
     load(M + 'teen-in-streetwear-base-default/teen-in-streetwear-base.glb'),
     load(M + 's-o-paulo-metro-a43124-default/s-o-paulo-metro-a43124.glb'),
+    load(M + 'police-officer-base/police-officer-base.glb'),
+    load(M + 'police-officer-1cc379/police-officer-1cc379.glb'),
     ...CARS.map(async ([path, ...spec]) => [await load(M + path), spec]),
   ]);
   drivingJson = dClip;
   rideJson = rClip;
-  const peopleGltfs = (await Promise.all(PEOPLE.map(n => load(`${M}${n}-base-default/${n}-base.glb`)))).filter(Boolean);
+  const peopleEntries = (await Promise.all(PEOPLE.map(async p => ({ gltf: await load(`${M}${p.file}`), isFemale: p.isFemale, file: p.file })))).filter(e => e.gltf);
+  const uncleEntry = peopleEntries.find(e => e.file.includes('singapore-uncle')) || peopleEntries[0];
+  const officerEntry = officerMainGltf ? { gltf: officerMainGltf, isFemale: false } : peopleEntries[0];
+  const officerPatrolEntry = officerPatrolGltf ? { gltf: officerPatrolGltf, isFemale: false } : officerEntry;
 
   world = builtWorld;
-  setupPlayer(playerGltf || peopleGltfs[0]);
+  setupPlayer(playerGltf || peopleEntries[0]?.gltf);
 
   for (let i = 0; i < carResults.length; i++) {
     const [gltf, spec] = carResults[i];
-    setupVehicle(gltf, spec, peopleGltfs[i % peopleGltfs.length] || playerGltf);
+    const opts = spec[4] || {};
+    const driver = opts.ai?.isPolice ? officerEntry : (peopleEntries[i % peopleEntries.length] || { gltf: playerGltf, isFemale: false });
+    setupVehicle(gltf, spec, driver);
   }
   setupTrain(metroGltf, 200, 12, 24, 'Metro Express');
 
   const npcCoords = [
-    [-6, -2, false], [6, -3, false], [-8, 10, true], [8, 30, true], [-4, 38, false],
-    [-30, 0, true], [14, -13, false], [-40, 8, true],
-    [-12, -96, true], [-28, -96, false], [-54, 18, false], [-54, 34, true],
-    [-160, -10, true], [-174, -22, false], [-182, 14, true], [108, 10, false],
+    [-6, -2], [6, -3], [-8, 10], [8, 30], [-4, 38],
+    [-30, 0], [14, -13], [-40, 8],
+    [-12, -96], [-28, -96], [-54, 18], [-54, 34],
+    [-160, -10], [-174, -22], [-182, 14], [108, 10],
   ];
-  npcCoords.forEach(([x, z, fem], i) => createNPC(peopleGltfs[i % peopleGltfs.length] || playerGltf, x, z, fem));
+  npcCoords.forEach(([x, z], i) => createNPC(peopleEntries[i % peopleEntries.length] || { gltf: playerGltf, isFemale: false }, x, z));
+
+  // Dedicated Singapore Uncle NPCs strolling Downtown, Market, Café, and South Blvd
+  if (uncleEntry) {
+    for (const [ux, uz] of [[10, 22], [14, -80], [-24, -92], [16, 120]]) {
+      createNPC(uncleEntry, ux, uz, { patrolRadius: 16 });
+    }
+  }
+
+  // Police Officers outside Police Station (standing guard + patrolling), Downtown City, and East Airport
+  createNPC(officerEntry, 71, 121.5, { isPolice: true, guard: true, yaw: Math.PI });
+  createNPC(officerPatrolEntry, 81, 121.5, { isPolice: true, patrolRadius: 14 });
+  createNPC(officerPatrolEntry, -10, -14, { isPolice: true, patrolRadius: 18 });
+  createNPC(officerEntry, 6, -108, { isPolice: true, guard: true, yaw: 0 });
+  createNPC(officerPatrolEntry, 112, 42, { isPolice: true, patrolRadius: 18 });
+  createNPC(officerEntry, 168, -12, { isPolice: true, guard: true, yaw: -Math.PI / 2 });
 
   ready = true;
   $('load').remove();
+  applySettings();
+
+  // Wire Main Menu & Settings controls
+  for (const tabBtn of document.querySelectorAll('.mTabs button')) {
+    tabBtn.onclick = () => {
+      document.querySelectorAll('.mTabs button, .mSec').forEach(el => el.classList.remove('act'));
+      tabBtn.classList.add('act');
+      $('tab-' + tabBtn.dataset.tab)?.classList.add('act');
+    };
+  }
+  $('menuBtn').onclick = () => toggleMenu();
+  $('btnPlay').onclick = () => { toggleMenu(false); renderer.domElement.requestPointerLock?.(); };
+  $('btnRespawn').onclick = () => { toggleMenu(false); respawnAtHospital(); };
+  $('btnWarp').onclick = () => {
+    const k = $('optWarp').value;
+    toggleMenu(false);
+    if (driving) { driving.speed = 0; driving = null; player.root.visible = gun.visible = true; updateEngineAudio(null); }
+    press(k);
+  };
+  const syncUI = () => {
+    $('optTraffic').checked = cfg.traffic;
+    $('optGod').checked = cfg.god;
+    $('optSub').checked = cfg.subtitles;
+    $('optVoices').checked = cfg.voices;
+    $('optVol').value = Math.round(cfg.vol * 100);
+    $('lblVol').textContent = Math.round(cfg.vol * 100);
+    $('optQual').value = cfg.qual;
+    $('optShadows').checked = cfg.shadows;
+    $('optFog').value = cfg.fog;
+    $('lblFog').textContent = cfg.fog;
+    $('optSens').value = cfg.sens;
+    $('lblSens').textContent = cfg.sens.toFixed(1);
+    $('optCam').value = freeCam ? 'free' : 'follow';
+  };
+  syncUI();
+  $('optTraffic').onchange = e => { cfg.traffic = e.target.checked; saveCfg(); };
+  $('optGod').onchange = e => { cfg.god = e.target.checked; saveCfg(); };
+  $('optSub').onchange = e => { cfg.subtitles = e.target.checked; saveCfg(); };
+  $('optVoices').onchange = e => { cfg.voices = e.target.checked; saveCfg(); };
+  $('optVol').oninput = e => { cfg.vol = e.target.value / 100; $('lblVol').textContent = e.target.value; applySettings(); saveCfg(); };
+  $('optQual').onchange = e => { cfg.qual = e.target.value; applySettings(); saveCfg(); };
+  $('optShadows').onchange = e => { cfg.shadows = e.target.checked; applySettings(); saveCfg(); };
+  $('optFog').oninput = e => { cfg.fog = +e.target.value; $('lblFog').textContent = e.target.value; applySettings(); saveCfg(); };
+  $('optSens').oninput = e => { cfg.sens = +e.target.value; $('lblSens').textContent = cfg.sens.toFixed(1); saveCfg(); };
+  $('optCam').onchange = e => { freeCam = e.target.value === 'free'; if (!freeCam && player) yaw = player.root.rotation.y; };
+
+  toggleMenu(true); // Show Main Menu on start
   loop();
 }
 start();
