@@ -1,0 +1,18 @@
+{
+  "name": "FreeCity — Extended World",
+  "short_name": "FreeCity",
+  "description": "Free 3D open-world multiplayer browser game powered by RsJ Industry.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b1e30",
+  "theme_color": "#14324a",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

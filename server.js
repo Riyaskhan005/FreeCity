@@ -23,6 +23,10 @@ const MIME = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.md': 'text/markdown; charset=utf-8',
 };
 
@@ -228,12 +232,38 @@ function handleMessage(client, msg) {
   }
 }
 
+function getOrigin(req) {
+  const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
+  const host = req.headers.host || `localhost:${PORT}`;
+  return `${proto}://${host}`;
+}
+
 const server = http.createServer((req, res) => {
   const urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
   if (urlPath === '/healthz') {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify({ ok: true, rooms: rooms.size, uptime: Math.round(process.uptime()) }));
     return;
+  }
+  if (urlPath === '/robots.txt') {
+    const body = `User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${getOrigin(req)}/sitemap.xml\n`;
+    res.writeHead(200, { 'Content-Type': MIME['.txt'], 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' });
+    res.end(req.method === 'HEAD' ? undefined : body);
+    return;
+  }
+  if (urlPath === '/sitemap.xml') {
+    const origin = getOrigin(req);
+    const body = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url>\n    <loc>${origin}/</loc>\n    <changefreq>weekly</changefreq>\n    <priority>1.0</priority>\n  </url>\n</urlset>\n`;
+    res.writeHead(200, { 'Content-Type': MIME['.xml'], 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' });
+    res.end(req.method === 'HEAD' ? undefined : body);
+    return;
+  }
+  if (urlPath === '/favicon.ico') {
+    const fav = path.join(ROOT, 'favicon.svg');
+    return fs.stat(fav, (err, st) => {
+      if (err || !st.isFile()) { res.writeHead(204); res.end(); return; }
+      sendFile(req, res, fav, st);
+    });
   }
   if (urlPath === '/api/rooms') {
     const summary = [...rooms.values()].map(r => ({
@@ -287,6 +317,8 @@ function sendFile(req, res, filePath, st) {
     'Content-Type': MIME[ext] || 'application/octet-stream',
     'Content-Length': st.size,
     'Cache-Control': cacheControl,
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
   });
   if (req.method === 'HEAD') {
     res.end();
