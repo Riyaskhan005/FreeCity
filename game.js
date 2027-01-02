@@ -764,6 +764,63 @@ function findSafeExitPos(v) {
   return new V(p.x, p.y + 1.8, p.z);
 }
 
+function ejectAIDriver(v, fromPos = null, closeDoorAfter = false) {
+  if (!v || !v.aiDriver) return null;
+  const driver = v.aiDriver;
+  v.aiDriver = null;
+  v.ai = null;
+  v.speed *= 0.15;
+
+  const side = Math.sign(v.seatLat || 1) || 1;
+  const seatPos = getSeatWorldPos(v);
+  const standPos = getDoorStandPos(v, side);
+  const a = v.root.rotation.y;
+  // Slightly step further out so the NPC doesn't overlap the player standing at the door
+  const outPos = standPos.clone();
+  outPos.x += Math.cos(a) * 0.65 * side;
+  outPos.z -= Math.sin(a) * 0.65 * side;
+  outPos.y = world.getGroundHeight(outPos.x, outPos.z);
+
+  // Detach from vehicle and re-parent to world scene
+  scene.add(driver.root);
+  driver.root.visible = true;
+  driver.root.position.copy(seatPos);
+  driver.root.rotation.set(0, a, 0);
+
+  if (v.driverDoor && !v.openDriver) {
+    v.openDriver = true;
+    play('car_door');
+  }
+  if (closeDoorAfter && v.driverDoor) {
+    v.doorCloseT = 0.75;
+  }
+
+  // Flee direction away from the player / car
+  const away = outPos.clone().sub(fromPos || v.root.position);
+  away.y = 0;
+  if (away.lengthSq() < 0.01) away.set(Math.cos(a) * side, 0, -Math.sin(a) * side);
+  away.normalize();
+  const fleeTarget = new V(outPos.x + away.x * 26, 0, outPos.z + away.z * 26);
+
+  Object.assign(driver, {
+    home: outPos.clone(),
+    target: fleeTarget,
+    wait: 0,
+    dead: 0,
+    isFemale: false,
+    fleeT: 4.5,
+    bail: {
+      t: 0,
+      dur: 0.36,
+      fromPos: seatPos,
+      toPos: outPos,
+    },
+  });
+  setAnim(driver, 'Walk', true);
+  npcs.push(driver);
+  return driver;
+}
+
 function toggleVehicle() {
   if (vehAnim) return; // ignore double-press mid get-in / get-out animation
   if (driving) {
@@ -792,12 +849,17 @@ function toggleVehicle() {
   } else {
     const [v, d] = nearest();
     if (!v || d > 7.5) return;
+    const hadDriver = !!v.aiDriver;
     v.ai = null; // hijacked!
     vel.set(0, 0, 0);
     const hasDoors = !!v.driverDoor;
     if (hasDoors) {
       v.openDriver = true;
       play('car_door');
+    }
+    // Make the AI driver visibly get off / bail out through the open driver door!
+    if (hadDriver) {
+      ejectAIDriver(v, player.root.position, false);
     }
     const side = Math.sign(v.seatLat || 1) || 1;
     const standPos = getDoorStandPos(v, side);
@@ -809,7 +871,7 @@ function toggleVehicle() {
       phase: hasDoors ? 'to-door' : 'to-seat',
       v,
       t: 0,
-      dur: hasDoors ? 0.32 : 0.38,
+      dur: hadDriver ? 0.48 : (hasDoors ? 0.32 : 0.38),
       fromPos: player.root.position.clone(),
       doorPos: standPos,
       toPos: getSeatWorldPos(v),
@@ -1112,6 +1174,10 @@ function shoot() {
     hitVeh.kvx += dir.x * 2.5;
     hitVeh.kvz += dir.z * 2.5;
     spawnParticle(point, 0xffaa33, 0.14, 2, 0.35, 3);
+    if (hitVeh.hp < 65 && hitVeh.aiDriver) {
+      ejectAIDriver(hitVeh, o, true);
+      speak('driver_crash');
+    }
     if (hitVeh.hp <= 0) triggerExplosion(hitVeh);
   }
 
@@ -1600,22 +1666,37 @@ function updateNPCs(dt) {
       }
       continue;
     }
+    // Smooth bail-out step when ejected from a hijacked or damaged car
+    if (n.bail) {
+      r.visible = true;
+      n.bail.t += dt;
+      const k = Math.min(1, n.bail.t / n.bail.dur);
+      const ease = k * k * (3 - 2 * k);
+      p.lerpVectors(n.bail.fromPos, n.bail.toPos, ease);
+      setAnim(n, 'Walk');
+      n.mixer?.update(dt);
+      if (k >= 1) n.bail = null;
+      continue;
+    }
     if (p.distanceToSquared(camera.position) > 130 * 130) { r.visible = false; continue; }
     r.visible = true;
-    if (n.wait > 0) { n.wait -= dt; setAnim(n, 'Idle'); }
+    const fleeing = n.fleeT > 0;
+    if (fleeing) n.fleeT -= dt;
+    if (n.wait > 0 && !fleeing) { n.wait -= dt; setAnim(n, 'Idle'); }
     else if (!n.target) n.target = new V(n.home.x + (Math.random() - 0.5) * 20, 0, n.home.z + (Math.random() - 0.5) * 20);
     else {
+      const moveSpd = fleeing ? 4.2 : 1.4;
       const dx = n.target.x - p.x, dz = n.target.z - p.z, d = Math.hypot(dx, dz);
-      const sx = (dx / d) * 1.4 * dt, sz = (dz / d) * 1.4 * dt;
+      const sx = (dx / d) * moveSpd * dt, sz = (dz / d) * moveSpd * dt;
       const nx = p.x + sx * 12, nz = p.z + sz * 12;
       const nextY = world.getGroundHeight(nx, nz);
       const nearTrack = Math.abs(nz - (-104)) < 4.5 || Math.abs(nz - 96) < 4.5 || Math.abs(nx - 80) < 4.5 || Math.abs(nx - (-248)) < 4.5;
       if (d < 0.6 || nearTrack || nextY < WATER_Y + 0.1 || checkCollision(p.x + sx * 18, p.z + sz * 18, 0.45, null, p.y)) {
-        n.target = null; n.wait = 1 + Math.random() * 2;
+        n.target = null; n.wait = fleeing ? 0 : 1 + Math.random() * 2;
       } else {
         p.x += sx; p.z += sz; p.y = world.getGroundHeight(p.x, p.z);
-        r.rotation.y = turnTo(r.rotation.y, Math.atan2(dx, dz), dt * 6);
-        setAnim(n, 'Walk');
+        r.rotation.y = turnTo(r.rotation.y, Math.atan2(dx, dz), dt * (fleeing ? 10 : 6));
+        setAnim(n, fleeing ? 'Run' : 'Walk');
       }
     }
     n.mixer?.update(dt);
