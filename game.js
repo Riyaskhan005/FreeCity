@@ -15,6 +15,12 @@ const $ = id => document.getElementById(id);
 const V = THREE.Vector3;
 
 /* Renderer, Scene, Camera, Lighting */
+const isTouchDevice = () => matchMedia('(hover: none) and (pointer: coarse)').matches || document.body.classList.contains('touchMode');
+function tryPointerLock() {
+  if (!isTouchDevice() && document.pointerLockElement !== renderer.domElement) {
+    try { renderer.domElement.requestPointerLock?.(); } catch {}
+  }
+}
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
@@ -38,11 +44,18 @@ sun.shadow.bias = -0.0005;
 sun.shadow.normalBias = 0.03;
 scene.add(sun, sun.target);
 
-addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight;
+function syncViewport() {
+  const w = Math.max(1, Math.round(window.visualViewport?.width || innerWidth));
+  const h = Math.max(1, Math.round(window.visualViewport?.height || innerHeight));
+  const pr = cfg?.qual === 'low' ? 1 : cfg?.qual === 'high' ? Math.min(devicePixelRatio, 2) : Math.min(devicePixelRatio, 1.5);
+  renderer.setPixelRatio(pr);
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
   camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-});
+}
+addEventListener('resize', syncViewport);
+window.visualViewport?.addEventListener('resize', syncViewport);
+addEventListener('orientationchange', () => { setTimeout(syncViewport, 80); setTimeout(syncViewport, 280); });
 
 /* Settings & Menu State */
 const cfg = Object.assign({
@@ -69,13 +82,10 @@ function applySettings() {
   if (listener) listener.setMasterVolume(cfg.vol);
   renderer.shadowMap.enabled = cfg.shadows;
   sun.castShadow = cfg.shadows;
-  const pr = cfg.qual === 'low' ? 1 : cfg.qual === 'high' ? Math.min(devicePixelRatio, 2) : Math.min(devicePixelRatio, 1.5);
-  renderer.setPixelRatio(pr);
-  renderer.setSize(innerWidth, innerHeight);
   scene.fog.far = cfg.fog;
   scene.fog.near = Math.max(40, cfg.fog * 0.28);
   camera.far = cfg.fog + 90;
-  camera.updateProjectionMatrix();
+  syncViewport();
 }
 
 /* Audio */
@@ -178,6 +188,15 @@ function press(k) {
   listener.context.resume();
   if (k === 'KeyM') { toggleMenu(); return; }
   if (menuOpen) return;
+  if (k === 'KeyT' && ready && mp?.status.roomCode) {
+    const ci = $('chatIn');
+    if (ci) {
+      $('chatWrap')?.classList.add('show');
+      ci.classList.add('open');
+      ci.focus();
+    }
+    return;
+  }
   keys[k] = true;
   if (k === 'KeyF') toggleVehicle();
   if (k === 'KeyE') toggleDoors();
@@ -211,12 +230,7 @@ addEventListener('keydown', e => {
   }
   if (e.code === 'KeyT' && !e.repeat && ready && !menuOpen && mp?.status.roomCode) {
     e.preventDefault();
-    const ci = $('chatIn');
-    if (ci) {
-      $('chatWrap')?.classList.add('show');
-      ci.classList.add('open');
-      ci.focus();
-    }
+    press('KeyT');
     return;
   }
   if (e.code === 'Space' || e.ctrlKey) e.preventDefault();
@@ -229,21 +243,86 @@ renderer.domElement.addEventListener('pointerdown', e => {
   listener.context.resume();
   if (menuOpen || e.pointerType !== 'mouse') return;
   if (document.pointerLockElement) keys.Mouse = true;
-  else renderer.domElement.requestPointerLock();
+  else tryPointerLock();
 });
 addEventListener('pointerup', e => { if (e.pointerType === 'mouse') keys.Mouse = false; });
 addEventListener('mousemove', e => { if (document.pointerLockElement) look(e.movementX, e.movementY); });
+
+/* Touch / Mobile Virtual Stick & Camera Drag (preserves full desktop keyboard + mouse) */
+const joy = { x: 0, y: 0, pid: null };
+const enableTouchUI = () => {
+  if (!document.body.classList.contains('touchMode')) {
+    document.body.classList.add('touchMode');
+  }
+};
+if (matchMedia('(hover: none) and (pointer: coarse)').matches) enableTouchUI();
 let drag = null;
-renderer.domElement.addEventListener('touchstart', e => { const t = e.changedTouches[0]; drag = { id: t.identifier, x: t.clientX, y: t.clientY }; }, { passive: true });
+renderer.domElement.addEventListener('touchstart', e => {
+  enableTouchUI();
+  listener.context.resume();
+  if (drag === null && e.changedTouches.length) {
+    const t = e.changedTouches[0];
+    drag = { id: t.identifier, x: t.clientX, y: t.clientY };
+  }
+}, { passive: true });
 renderer.domElement.addEventListener('touchmove', e => {
   for (const t of e.changedTouches) if (drag && t.identifier === drag.id) {
-    look((t.clientX - drag.x) * 2, (t.clientY - drag.y) * 2);
+    const scale = 720 / Math.max(360, innerWidth);
+    look((t.clientX - drag.x) * scale * 1.4, (t.clientY - drag.y) * scale * 1.4);
     drag.x = t.clientX; drag.y = t.clientY;
   }
 }, { passive: true });
+const clearDrag = e => {
+  for (const t of e.changedTouches) if (drag && t.identifier === drag.id) drag = null;
+};
+renderer.domElement.addEventListener('touchend', clearDrag, { passive: true });
+renderer.domElement.addEventListener('touchcancel', clearDrag, { passive: true });
+
+const joyWrap = $('joyWrap'), joyKnob = $('joyKnob');
+if (joyWrap && joyKnob) {
+  const updateJoy = (cx, cy) => {
+    const r = joyWrap.getBoundingClientRect();
+    const maxR = Math.max(24, r.width * 0.42);
+    let dx = cx - (r.left + r.width / 2);
+    let dy = cy - (r.top + r.height / 2);
+    const d = Math.hypot(dx, dy);
+    if (d > maxR) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
+    joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+    const nx = dx / maxR, ny = -dy / maxR;
+    joy.x = Math.abs(nx) < 0.12 ? 0 : nx;
+    joy.y = Math.abs(ny) < 0.12 ? 0 : ny;
+  };
+  const resetJoy = () => { joy.pid = null; joy.x = 0; joy.y = 0; joyKnob.style.transform = 'translate(0px, 0px)'; };
+  joyWrap.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    enableTouchUI();
+    listener.context.resume();
+    joy.pid = e.pointerId;
+    joyWrap.setPointerCapture?.(e.pointerId);
+    updateJoy(e.clientX, e.clientY);
+  });
+  joyWrap.addEventListener('pointermove', e => { if (joy.pid === e.pointerId) updateJoy(e.clientX, e.clientY); });
+  joyWrap.addEventListener('pointerup', e => { if (joy.pid === e.pointerId) resetJoy(); });
+  joyWrap.addEventListener('pointercancel', e => { if (joy.pid === e.pointerId) resetJoy(); });
+}
+
 for (const b of document.querySelectorAll('#touch button')) {
-  b.onpointerdown = e => { e.preventDefault(); if (ready) press(b.dataset.k); };
-  b.onpointerup = b.onpointercancel = b.onpointerleave = () => { keys[b.dataset.k] = false; };
+  const activePids = new Set();
+  const rel = e => {
+    activePids.delete(e.pointerId);
+    if (!activePids.size) { keys[b.dataset.k] = false; b.classList.remove('down'); }
+  };
+  b.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    enableTouchUI();
+    listener.context.resume();
+    activePids.add(e.pointerId);
+    b.setPointerCapture?.(e.pointerId);
+    b.classList.add('down');
+    if (ready) press(b.dataset.k);
+  });
+  b.addEventListener('pointerup', rel);
+  b.addEventListener('pointercancel', rel);
 }
 
 /* Loading */
@@ -1530,8 +1609,19 @@ function toggleDoors() {
 }
 
 /* Helpers */
-const axis = (a, b) => (keys[a] ? 1 : 0) - (keys[b] ? 1 : 0);
-const axis2 = (a1, a2, b1, b2) => ((keys[a1] || keys[a2]) ? 1 : 0) - ((keys[b1] || keys[b2]) ? 1 : 0);
+const axis = (a, b) => {
+  const kb = (keys[a] ? 1 : 0) - (keys[b] ? 1 : 0);
+  const jv = (a === 'KeyW' && b === 'KeyS') ? joy.y : 0;
+  return THREE.MathUtils.clamp(kb + jv, -1, 1);
+};
+const axis2 = (a1, a2, b1, b2) => {
+  const kb = ((keys[a1] || keys[a2]) ? 1 : 0) - ((keys[b1] || keys[b2]) ? 1 : 0);
+  let jv = 0;
+  if (a1 === 'KeyW' && b1 === 'KeyS') jv = joy.y;
+  else if (a1 === 'KeyD' && b1 === 'KeyA') jv = joy.x;
+  else if (a1 === 'KeyA' && b1 === 'KeyD') jv = -joy.x;
+  return THREE.MathUtils.clamp(kb + jv, -1, 1);
+};
 const turnTo = (cur, to, k) => cur + Math.atan2(Math.sin(to - cur), Math.cos(to - cur)) * Math.min(1, k);
 
 function moveEntity(o, dx, dz, r, yPos) {
@@ -2658,8 +2748,10 @@ function updateCamera(dt) {
     const targetLook = new V(p.x, p.y + 0.96, p.z);
     if (innerWidth > 760) {
       camera.setViewOffset(innerWidth, innerHeight, innerWidth * 0.16, 0, innerWidth, innerHeight);
-    } else if (camera.view?.enabled) {
-      camera.clearViewOffset();
+    } else if (innerHeight <= 480) {
+      camera.setViewOffset(innerWidth, innerHeight, innerWidth * 0.22, 0, innerWidth, innerHeight);
+    } else {
+      camera.setViewOffset(innerWidth, innerHeight, 0, innerHeight * 0.22, innerWidth, innerHeight);
     }
     camera.position.lerp(camPos, Math.min(1, dt * 12));
     camera.lookAt(targetLook);
@@ -2944,6 +3036,7 @@ function renderMultiplayerUI() {
   if (!mp) return;
   const st = mp.status;
   const inRoom = !!st.roomCode;
+  if ($('btnTouchChat')) $('btnTouchChat').style.display = inRoom ? 'inline-block' : 'none';
   if ($('mpLobbyBox')) $('mpLobbyBox').style.display = inRoom ? 'none' : 'flex';
   if ($('mpRoomBox')) $('mpRoomBox').style.display = inRoom ? 'flex' : 'none';
   if ($('mpRoomCodeLbl')) $('mpRoomCodeLbl').textContent = st.roomCode || '------';
@@ -3204,7 +3297,7 @@ async function start() {
   $('menuBtn').onclick = () => toggleMenu();
   $('mpBadge').onclick = () => toggleMenu(true, 'mp');
   $('btnGoCustom').onclick = () => toggleMenu(true, 'char');
-  $('btnPlay').onclick = () => { toggleMenu(false); renderer.domElement.requestPointerLock?.(); };
+  $('btnPlay').onclick = () => { toggleMenu(false); tryPointerLock(); };
   $('btnRespawn').onclick = () => { toggleMenu(false); respawnAtHospital(); };
   $('btnWarp').onclick = () => {
     const k = $('optWarp').value;
@@ -3443,7 +3536,7 @@ async function start() {
       ci.value = '';
       ci.classList.remove('open');
       ci.blur();
-      renderer.domElement.requestPointerLock?.();
+      tryPointerLock();
     }
   };
   renderMultiplayerUI();
